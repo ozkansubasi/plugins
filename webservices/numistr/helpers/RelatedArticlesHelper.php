@@ -146,6 +146,8 @@ class NumisTRRelatedArticles
     /**
      * Yazıdaki sikkelerin katalog (TR, dil '*') kimlikleri, yazıdaki sırayla.
      * EN yazının bağlantıları EN kopyalara gider; ortak coin-id (PELLA / CN adresi) ile TR kopyaya çevrilir.
+     * coin-id ikili karşılaştırılır: yalnız harfle ayrılan ayrı tipler var (ric.4.el.187a / 187A; 1.31.1).
+     * Harfe duyarsız eşitlik indeks içindir; yalnız ikili koşul indeksi kullanamaz.
      */
     public static function yazininSikkeleri(string $html): array
     {
@@ -166,7 +168,7 @@ class NumisTRRelatedArticles
 
             if ($alan) {
                 $q = "SELECT e.item_id en_id, t.item_id tr_id FROM #__fields_values e
-                      JOIN #__fields_values t ON t.field_id = e.field_id AND t.value = e.value AND t.value <> ''
+                      JOIN #__fields_values t ON t.field_id = e.field_id AND t.value = e.value AND t.value = e.value COLLATE utf8mb4_bin AND t.value <> ''
                       JOIN #__content c ON c.id = t.item_id AND c.language = '*' AND c.state = 1
                       WHERE e.field_id = $alan AND e.item_id IN ('" . implode("','", array_map('intval', $en)) . "')";
 
