@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 
 /**
  * Recognition Controller for coin identification
@@ -504,7 +505,8 @@ class RecognitionController
 
         } catch (Exception $e) {
             // Log error but don't fail the request
-            JLog::add('Failed to log recognition request: ' . $e->getMessage(), JLog::WARNING, 'com_numistr');
+            // Joomla 6: eski JLog takma adı yerine Log (1.31.2)
+            Log::add('Failed to log recognition request: ' . $e->getMessage(), Log::WARNING, 'com_numistr');
         }
     }
 }

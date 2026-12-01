@@ -7,8 +7,9 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Mail\Mail;
-use Joomla\CMS\Filesystem\File;
-use Joomla\CMS\Filesystem\Folder;
+// Joomla 6: \Joomla\CMS\Filesystem yalnız "Behaviour - Backward Compatibility 6" açıkken var, 7.0'da yok → framework paketi
+// (1.31.2). Kullanılmayan File içe aktarımı kaldırıldı.
+use Joomla\Filesystem\Folder;
 
 class UniversityApplicationHelper
 {
@@ -145,7 +146,12 @@ class UniversityApplicationHelper
 
         // Create upload directory if not exists
         if (!Folder::exists(self::UPLOAD_DIR)) {
-            Folder::create(self::UPLOAD_DIR);
+            try {
+                Folder::create(self::UPLOAD_DIR);
+            } catch (\Throwable $e) {
+                // Framework Folder::create hata fırlatır (CMS sürümü false dönüyordu); eski davranış korunur:
+                // aşağıdaki move_uploaded_file başarısız olur ve upload_failed yanıtı döner.
+            }
             // Create .htaccess to protect uploads
             file_put_contents(self::UPLOAD_DIR . '/.htaccess', "Deny from all\n");
         }
