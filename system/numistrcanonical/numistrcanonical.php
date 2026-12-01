@@ -2,7 +2,7 @@
 /**
  * @package     NumisTR Canonical
  * @subpackage  plg_system_numistrcanonical
- * @version     1.0.0
+ * @version     1.1.0
  * @copyright   Copyright (C) 2026 NumisTR. All rights reserved.
  * @license     GNU General Public License version 2 or later
  *
@@ -13,12 +13,27 @@
  *
  * Dokunmadığı durumlar: yönetim, HTML olmayan belge (hata sayfası, raw, json), SEF'siz adres
  * (sorguda `option` varsa — `/index.php?option=…` hepsi aynı yola düşmesin; SEF eklentisinin canonical'ı kalır).
+ *
+ * 1.1.0 (1 Ara 2026, NT-261201-173809ua, Search Console "kopya" bulguları) — iki kalıcı yönlendirme (onAfterRoute,
+ * yalnız site + GET/HEAD + HTML; ikisi de ayardan kapatılabilir):
+ *  - `component_redirect`: `/tr|en/component/content/article|category/…` ve `?option=com_content` adresleri, makalenin /
+ *    kategorinin SEF adresine 301 (Joomla'nın kendi `RouteHelper` + `Route::_` adresi = sayfanın canonical'ı). Yalnız yayında
+ *    ve ziyaretçinin görebildiği kayıt; SEF adresi yoksa (menü yolu yok, sonuç yine `component/` ya da sorgulu) dokunmaz.
+ *  - `trailing_slash`: sondaki `/` tek biçim — `/tr/anatolian-coins/caria-coins/` → `…/caria-coins`; dil ana sayfası
+ *    tersine `/tr` → `/tr/` (Joomla'nın kurduğu ana sayfa adresi). `component/` yolları ve `/index.php…` hariç.
+ * Görsel ucu (`index.php?option=com_numistr&view=gorsel&format=raw`) ve `/api/` etkilenmez: biri HTML değil, öteki site
+ * uygulaması değil.
  */
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Component\Content\Site\Helper\RouteHelper;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 
 class PlgSystemNumistrcanonical extends CMSPlugin
 {
@@ -26,6 +41,165 @@ class PlgSystemNumistrcanonical extends CMSPlugin
     protected $app;
 
     protected $autoloadLanguage = true;
+
+    /** Yönlendirmede atılan yönlendirme (routing) parametreleri; ötekiler (utm_*, start …) hedefe taşınır. */
+    const YONLENDIRME_PARAMETRELERI = array('option', 'view', 'id', 'catid', 'Itemid', 'lang', 'layout', 'format');
+
+    public function onAfterRoute()
+    {
+        if (!$this->app->isClient('site') || !$this->app->get('sef')) {
+            return;
+        }
+
+        $in = $this->app->getInput();
+
+        if (!in_array($in->getMethod(), array('GET', 'HEAD'), true) || $in->get('format', 'html') !== 'html') {
+            return;
+        }
+
+        $uri   = Uri::getInstance();
+        $path  = (string) $uri->getPath();
+        $query = $uri->getQuery(true);
+
+        if ((int) $this->params->get('trailing_slash', 1)) {
+            $yeni = self::sondakiEgik($path);
+
+            if ($yeni !== null) {
+                $sorgu = (string) $uri->getQuery();
+                $this->app->redirect($yeni . ($sorgu !== '' ? '?' . $sorgu : ''), 301);
+
+                return;
+            }
+        }
+
+        if ((int) $this->params->get('component_redirect', 1) && self::bilesenAdresi($path, $query)) {
+            try {
+                $hedef = $this->bilesenHedefi($in->getCmd('view'), $in->getInt('id'), $query);
+            } catch (\Throwable $e) {
+                $hedef = null;   // yönlendirme yoksa sayfa eskisi gibi açılır
+            }
+
+            if ($hedef !== null && $hedef !== $uri->toString(array('path', 'query'))) {
+                $this->app->redirect($hedef, 301);
+            }
+        }
+    }
+
+    /**
+     * Makale / kategori için Joomla'nın SEF adresi (yayında ve görülebilir kayıt), yoksa null.
+     */
+    private function bilesenHedefi($view, $id, array $query)
+    {
+        if ($id <= 0 || !in_array($view, array('article', 'category'), true)) {
+            return null;
+        }
+
+        $db     = Factory::getContainer()->get(DatabaseInterface::class);
+        $levels = array_map('intval', $this->app->getIdentity()->getAuthorisedViewLevels() ?: array(1));
+        $now    = Factory::getDate()->toSql();
+
+        if ($view === 'article') {
+            $q = $db->getQuery(true)
+                ->select($db->quoteName(array('id', 'alias', 'catid', 'language')))
+                ->from($db->quoteName('#__content'))
+                ->where($db->quoteName('id') . ' = :id')
+                ->where($db->quoteName('state') . ' = 1')
+                ->whereIn($db->quoteName('access'), $levels)
+                ->where('(' . $db->quoteName('publish_up') . ' IS NULL OR ' . $db->quoteName('publish_up') . ' <= :n1)')
+                ->where('(' . $db->quoteName('publish_down') . ' IS NULL OR ' . $db->quoteName('publish_down') . ' > :n2)')
+                ->bind(':id', $id, ParameterType::INTEGER)
+                ->bind(':n1', $now)
+                ->bind(':n2', $now);
+            $k = $db->setQuery($q)->loadObject();
+
+            if (!$k) {
+                return null;
+            }
+
+            // `*` dilli kayıtlar (TR sikkeler) TR yolunda kanonik (numistrseo ile aynı kural)
+            $route = Route::_(RouteHelper::getArticleRoute($k->id . ':' . $k->alias, (int) $k->catid, self::dil($k->language)), false);
+        } else {
+            $q = $db->getQuery(true)
+                ->select($db->quoteName(array('id', 'language')))
+                ->from($db->quoteName('#__categories'))
+                ->where($db->quoteName('id') . ' = :id')
+                ->where($db->quoteName('extension') . ' = ' . $db->quote('com_content'))
+                ->where($db->quoteName('published') . ' = 1')
+                ->whereIn($db->quoteName('access'), $levels)
+                ->bind(':id', $id, ParameterType::INTEGER);
+            $k = $db->setQuery($q)->loadObject();
+
+            if (!$k) {
+                return null;
+            }
+
+            $route = Route::_(RouteHelper::getCategoryRoute((int) $k->id, self::dil($k->language)), false);
+        }
+
+        return self::hedef((string) $route, self::kalanSorgu($query));
+    }
+
+    /** `*` → tr-TR (sitenin varsayılan dili, TR sikkeler `*`). */
+    public static function dil($language)
+    {
+        return ($language === '*' || $language === '') ? 'tr-TR' : (string) $language;
+    }
+
+    /**
+     * Sondaki `/` için hedef yol, gerekmiyorsa null. Dil ana sayfası `/tr/`, `/en/` biçiminde kalır (`/tr` → `/tr/`).
+     */
+    public static function sondakiEgik($path)
+    {
+        $path = (string) $path;
+
+        if (preg_match('~^/(tr|en)$~', $path, $m)) {
+            return '/' . $m[1] . '/';
+        }
+
+        if ($path === '' || $path === '/' || substr($path, -1) !== '/'
+            || preg_match('~^/(tr|en)/$~', $path)
+            || stripos($path, '/component/') !== false
+            || stripos($path, '/index.php') === 0) {
+            return null;
+        }
+
+        $yeni = rtrim($path, '/');
+
+        return $yeni === '' ? null : $yeni;
+    }
+
+    /** `/tr|en/component/content/…` yolu ya da `option=com_content` sorgulu SEF'siz adres mi? (`tmpl` varsa hayır.) */
+    public static function bilesenAdresi($path, array $query)
+    {
+        if (isset($query['tmpl'])) {
+            return false;
+        }
+
+        return (bool) preg_match('~^/(tr|en)/component/content/~i', (string) $path)
+            || (isset($query['option']) && $query['option'] === 'com_content');
+    }
+
+    /** Hedefe taşınacak sorgu: yönlendirme parametreleri atılır, ötekiler (utm_*, start) kalır. */
+    public static function kalanSorgu(array $query)
+    {
+        foreach (self::YONLENDIRME_PARAMETRELERI as $ad) {
+            unset($query[$ad]);
+        }
+
+        return $query;
+    }
+
+    /** SEF hedefi: yol `component/` içeriyor ya da sorgulu (menü yolu yok) ise null. */
+    public static function hedef($route, array $kalan)
+    {
+        $route = (string) $route;
+
+        if ($route === '' || $route[0] !== '/' || strpos($route, '?') !== false || stripos($route, '/component/') !== false) {
+            return null;
+        }
+
+        return $route . ($kalan ? '?' . http_build_query($kalan) : '');
+    }
 
     public function onBeforeCompileHead()
     {

@@ -124,6 +124,33 @@ namespace {
     (new PlgSystemNumistrcanonical(new Uyg($ayarli), new Ayar(array('keep_params' => 'page'))))->onBeforeCompileHead();
     check('keep_params ayarı uygulanır', isset($ayarli->_links['https://www.numistr.org/tr/liste?page=3']));
 
+    // ------------------------------------------------- 1.1.0 yönlendirme yardımcıları ---
+    check('sondaki / atılır', $K::sondakiEgik('/tr/anatolian-coins/caria-coins/') === '/tr/anatolian-coins/caria-coins');
+    check('birden çok / atılır', $K::sondakiEgik('/en/coin-stories//') === '/en/coin-stories');
+    check('/ yoksa dokunma', $K::sondakiEgik('/tr/anatolian-coins/caria-coins') === null);
+    check('dil ana sayfası /tr/ kalır', $K::sondakiEgik('/tr/') === null && $K::sondakiEgik('/en/') === null);
+    check('/tr → /tr/', $K::sondakiEgik('/tr') === '/tr/' && $K::sondakiEgik('/en') === '/en/');
+    check('kök / dokunma', $K::sondakiEgik('/') === null && $K::sondakiEgik('') === null);
+    check('component/ yolu dokunma', $K::sondakiEgik('/tr/component/numistr/') === null);
+    check('/index.php… dokunma', $K::sondakiEgik('/index.php/') === null);
+    check('/trx gibi yol dil sayılmaz', $K::sondakiEgik('/trx') === null);
+
+    check('component/content makale adresi', $K::bilesenAdresi('/tr/component/content/article/31266-usi', array()) === true);
+    check('component/content kategori adresi', $K::bilesenAdresi('/en/component/content/category/106-blog-en/111-blog-coins', array('Itemid' => '5')) === true);
+    check('option=com_content sorgusu', $K::bilesenAdresi('/index.php', array('option' => 'com_content', 'view' => 'article', 'id' => '5')) === true);
+    check('görsel ucu değil', $K::bilesenAdresi('/index.php', array('option' => 'com_numistr', 'view' => 'gorsel')) === false);
+    check('component/numistr değil', $K::bilesenAdresi('/tr/component/numistr/', array('view' => 'gorsel')) === false);
+    check('SEF makale adresi değil', $K::bilesenAdresi('/tr/diger-antik-bolgeler-yerlesimleri/31266-usi', array()) === false);
+    check('tmpl varsa dokunma', $K::bilesenAdresi('/tr/component/content/article/5-x', array('tmpl' => 'component')) === false);
+
+    check('yönlendirme parametreleri atılır, utm kalır', $K::kalanSorgu(array('option' => 'com_content', 'view' => 'article', 'id' => '5', 'catid' => '2', 'Itemid' => '9', 'layout' => 'blog', 'lang' => 'tr', 'utm_source' => 'x', 'start' => '18')) === array('utm_source' => 'x', 'start' => '18'));
+    check('hedef: SEF yol', $K::hedef('/tr/diger-antik-bolgeler-yerlesimleri/31266-usi', array()) === '/tr/diger-antik-bolgeler-yerlesimleri/31266-usi');
+    check('hedef: sorgu taşınır', $K::hedef('/en/coin-stories', array('start' => '18')) === '/en/coin-stories?start=18');
+    check('hedef: menü yolu yok (sorgulu) → null', $K::hedef('/tr/?view=article&id=12924:x&catid=30', array()) === null);
+    check('hedef: yine component/ → null', $K::hedef('/tr/component/content/article/5-x', array()) === null);
+    check('hedef: boş / göreli → null', $K::hedef('', array()) === null && $K::hedef('tr/x', array()) === null);
+    check('dil: * → tr-TR', $K::dil('*') === 'tr-TR' && $K::dil('en-GB') === 'en-GB' && $K::dil('tr-TR') === 'tr-TR');
+
     echo "\n$ok ok, $fail fail\n";
     exit($fail ? 1 : 0);
 }
