@@ -58,3 +58,15 @@ check('modern_coin: okunamayan alanlar null kalır', $r8['modern_coin']['unit'] 
 check('eski servis: modern_coin=null', $r3['modern_coin'] === null);
 $r9 = $h->formatResults(['matches' => [], 'modern_coin' => 'bozuk']);
 check('bozuk modern_coin -> null', $r9['modern_coin'] === null);
+
+// Roma başvuru (1.31.4, 2026-12-03): reference_matches aynen geçer; eski servis / bozuk veri -> []
+$ref = [['ref' => 'ric.2.tr.123', 'title' => 'RIC II Trajan 123', 'authority' => 'Trajan', 'denomination' => 'Denarius',
+    'date_from' => 103, 'date_to' => 111, 'portrait_tr' => ['Traianus'], 'portrait_en' => ['Trajan'],
+    'confidence' => 0.5312, 'url' => 'http://numismatics.org/ocre/id/ric.2.tr.123', 'rank' => 1]];
+$r9 = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'verified' => false,
+    'near_matches' => [], 'reference_matches' => $ref]);
+check('başvuru tipleri aynen geçer', $r9['reference_matches'] === $ref);
+check('başvuru tipine küçük resim EKLENMEZ (katalog kaydı değil)', !isset($r9['reference_matches'][0]['thumbnail_url']));
+check('eski servis: reference_matches=[]', $h->formatResults(['matches' => []])['reference_matches'] === []);
+check('bozuk reference_matches -> []', $h->formatResults(['matches' => [], 'reference_matches' => 'bozuk'])['reference_matches'] === []);
+check('dizi olmayan satırlar atılır', $h->formatResults(['matches' => [], 'reference_matches' => [$ref[0], 'x', 5]])['reference_matches'] === $ref);

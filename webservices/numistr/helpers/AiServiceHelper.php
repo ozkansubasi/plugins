@@ -260,7 +260,12 @@ class AiServiceHelper
             // AI12 / ADR-009 K4 (1.21.0): no_match_reason=modern_coin iken {country, unit, denomination, year}
             // (okunamayan alan null) — servis ne gönderdiyse aynen; yoksa ya da bozuksa null
             'modern_coin' => isset($aiResults['modern_coin']) && is_array($aiResults['modern_coin'])
-                ? $aiResults['modern_coin'] : null
+                ? $aiResults['modern_coin'] : null,
+            // Roma başvuru (1.31.4, 2026-12-03): sikke katalogda yokken katalog dışındaki en yakın tipler
+            // (Roma darphanesi RIC tipleri, kaynak OCRE). Katalog kaydı değildir, görsel taşımaz; servis ne
+            // gönderdiyse aynen (yalnız dizi olan satırlar); alan yoksa ya da bozuksa boş liste
+            'reference_matches' => isset($aiResults['reference_matches']) && is_array($aiResults['reference_matches'])
+                ? array_values(array_filter($aiResults['reference_matches'], 'is_array')) : array()
         );
     }
 
