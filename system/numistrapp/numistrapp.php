@@ -2,7 +2,7 @@
 /**
  * @package     NumisTR App Link
  * @subpackage  plg_system_numistrapp
- * @version     1.1.0
+ * @version     1.2.0
  * @copyright   Copyright (C) 2026 NumisTR. All rights reserved.
  * @license     GNU General Public License version 2 or later
  *
@@ -29,6 +29,15 @@
  * Prime Y4 (NT-261118-110022oc, kullanıcı onayı 18.11): eski `dataLayer.push({event, eventCallback, eventTimeout:800})`
  * yolu kalktı. Olaya bağlı GTM etiketi olmadığı için GTM eventCallback'i hemen çağırıyordu; mobilde yönlendirme
  * anında gtag/js beklemedeydi ve GA4'e hiç istek gitmiyordu (Prime öykünme ölçümü 17.11).
+ *
+ * 1.2.0 (Prime NT-261204-004911e1): App Store bağlantısına kampanya parametreleri — `pt` (sağlayıcı kimliği; eklenti ayarı
+ * `apple_pt`), `ct` (kampanya etiketi) ve `mt=8`. App Store Connect › App Analytics kurulumu `ct` ile kampanyaya bağlar; çerez
+ * onayından bağımsızdır (sitede bir şey saklanmaz, etiket yalnız mağaza adresinde taşınır).
+ *   ct = utm_source + "-" + utm_campaign (kampanya yoksa yalnız kaynak); utm_source yoksa sabit `web-app-sayfasi`.
+ *   Yalnız [a-z0-9-] kalır (Türkçe harfler ASCII karşılığına, boşluk _ . + / tireye), en çok 30 karakter. Apple'ın güncel
+ *   belgesi 30 diyor (App Store Connect Analytics Help › Acquisition › Campaign links, 4 Ara 2026'da okundu); görevdeki 40 eski sınır.
+ *   Apple bir kampanyanın sayılarını o etiketten en az 5 ilk indirme birikince gösterir: az sayıda, kaba etiket daha çabuk görünür.
+ * `apple_pt` boş ya da rakam değilse App Store bağlantısına hiçbir şey eklenmez (uydurma kimlik yazılmaz). Play bağlantısı aynı.
  */
 
 defined('_JEXEC') or die;
@@ -46,6 +55,10 @@ class PlgSystemNumistrapp extends CMSPlugin
 
     public const GTM_VARSAYILAN = 'GTM-TRH8ZR6M';
     public const ONAY_CEREZI    = 'numistr_cerez_tercihi';
+    /** UTM'siz gelişte App Store kampanya etiketi (ct). Alt bilgi ve hesap sayfasındaki sabit bağlantıların etiketleri runbook'ta. */
+    public const APPLE_CT_VARSAYILAN = 'web-app-sayfasi';
+    /** Apple'ın kampanya etiketi (ct) sınırı: 30 karakter (güncel yardım sayfası; eski belgelerde 40). */
+    public const APPLE_CT_UZUNLUK    = 30;
 
     public function onAfterInitialise()
     {
@@ -64,7 +77,7 @@ class PlgSystemNumistrapp extends CMSPlugin
         $onay = PluginHelper::isEnabled('system', 'numistrconsent')
             ? self::onayAyari(JPATH_ROOT . '/media/plg_system_numistrconsent/metinler.json')
             : null;
-        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $uri->getQuery(true)), $onay);
+        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $uri->getQuery(true), (string) $this->params->get('apple_pt', '')), $onay);
 
         $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
         $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
@@ -101,14 +114,16 @@ class PlgSystemNumistrapp extends CMSPlugin
 
     /**
      * Mağaza adresleri. utm_* (ve gclid) Google Play'e `referrer` olarak geçer; değerler süzülür.
+     * App Store adresine, sağlayıcı kimliği ($applePt) geçerliyse `pt` + `ct` + `mt=8` eklenir (1.2.0).
      *
      * @return array{apple:string, google:string}
      */
-    public static function magazaAdresleri($dil, array $query)
+    public static function magazaAdresleri($dil, array $query, $applePt = '')
     {
         $apple = $dil === 'tr'
             ? 'https://apps.apple.com/tr/app/anatolian-coins/id6810686285?l=tr'
             : 'https://apps.apple.com/us/app/anatolian-coins/id6810686285';
+        $apple = self::appleKampanya($apple, $applePt, self::appleCt($query));
         $google = 'https://play.google.com/store/apps/details?id=com.anatoliancoins.app&hl=' . ($dil === 'tr' ? 'tr' : 'en');
 
         $ref = self::playReferrer($query);
@@ -118,6 +133,62 @@ class PlgSystemNumistrapp extends CMSPlugin
         }
 
         return ['apple' => $apple, 'google' => $google];
+    }
+
+    /**
+     * App Store kampanya bağlantısı: adrese `pt=<sağlayıcı kimliği>&ct=<etiket>&mt=8` ekler.
+     * Sağlayıcı kimliği yalnız rakamdır (App Store Connect › App Analytics › Edinme › Kampanyalar); geçersizse adres değişmez.
+     */
+    public static function appleKampanya($adres, $pt, $ct)
+    {
+        $adres = (string) $adres;
+        $pt    = is_scalar($pt) ? trim((string) $pt) : '';
+
+        if (preg_match('~^[0-9]{3,15}$~', $pt) !== 1) {
+            return $adres;
+        }
+
+        $ct = self::ctParca($ct);
+        $ct = rtrim(substr($ct !== '' ? $ct : self::APPLE_CT_VARSAYILAN, 0, self::APPLE_CT_UZUNLUK), '-');
+
+        return $adres . (strpos($adres, '?') === false ? '?' : '&') . 'pt=' . $pt . '&ct=' . $ct . '&mt=8';
+    }
+
+    /**
+     * Kampanya etiketi (ct): utm_source + "-" + utm_campaign; kampanya yoksa yalnız kaynak; kaynak yoksa $varsayilan.
+     * Sonuç yalnız [a-z0-9-] içerir ve en çok 30 karakterdir (APPLE_CT_UZUNLUK).
+     */
+    public static function appleCt(array $query, $varsayilan = self::APPLE_CT_VARSAYILAN)
+    {
+        $kaynak = self::ctParca($query['utm_source'] ?? null);
+
+        if ($kaynak === '') {
+            return (string) $varsayilan;
+        }
+
+        $kampanya = self::ctParca($query['utm_campaign'] ?? null);
+        $ct       = $kampanya === '' ? $kaynak : $kaynak . '-' . $kampanya;
+
+        return rtrim(substr($ct, 0, self::APPLE_CT_UZUNLUK), '-');
+    }
+
+    /** Etiket parçası: küçük harf, Türkçe harfler ASCII karşılığına, boşluk _ . + / tireye; kalan her şey atılır. */
+    public static function ctParca($deger)
+    {
+        if (!is_string($deger)) {
+            return '';
+        }
+
+        $d = strtr($deger, [
+            'ç' => 'c', 'Ç' => 'c', 'ğ' => 'g', 'Ğ' => 'g', 'ı' => 'i', 'İ' => 'i',
+            'ö' => 'o', 'Ö' => 'o', 'ş' => 's', 'Ş' => 's', 'ü' => 'u', 'Ü' => 'u',
+        ]);
+        $d = strtolower($d);
+        $d = (string) preg_replace('~[\s_.+/]+~', '-', $d);
+        $d = (string) preg_replace('~[^a-z0-9-]~', '', $d);
+        $d = (string) preg_replace('~-{2,}~', '-', $d);
+
+        return trim($d, '-');
     }
 
     public static function playReferrer(array $query)

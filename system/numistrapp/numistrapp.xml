@@ -2,12 +2,12 @@
 <extension type="plugin" group="system" method="upgrade">
     <name>PLG_SYSTEM_NUMISTRAPP</name>
     <author>NumisTR</author>
-    <creationDate>November 2026</creationDate>
+    <creationDate>December 2026</creationDate>
     <copyright>Copyright (C) 2026 NumisTR. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
     <authorEmail>info@numistr.org</authorEmail>
     <authorUrl>https://www.numistr.org</authorUrl>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <description>PLG_SYSTEM_NUMISTRAPP_XML_DESCRIPTION</description>
 
     <files>
@@ -27,6 +27,7 @@
         <fields name="params">
             <fieldset name="basic">
                 <field name="gtm_id" type="text" label="PLG_SYSTEM_NUMISTRAPP_GTM" description="PLG_SYSTEM_NUMISTRAPP_GTM_DESC" default="GTM-TRH8ZR6M" filter="string" />
+                <field name="apple_pt" type="text" label="PLG_SYSTEM_NUMISTRAPP_APPLE_PT" description="PLG_SYSTEM_NUMISTRAPP_APPLE_PT_DESC" default="" filter="string" pattern="[0-9]*" inputmode="numeric" maxlength="15" />
             </fieldset>
         </fields>
     </config>
