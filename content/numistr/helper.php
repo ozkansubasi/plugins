@@ -451,4 +451,36 @@ class PlgNumistrContentHelper
 
         return implode("\n", $satir);
     }
+
+    /**
+     * Video bölümü için kayıtsız (veritabanında olmayan) mod_numistr_ilgili modül nesnesi (1.3.0'da eklentinin içindeydi).
+     *
+     * 1.3.1: modül AYARINDA `style` YOK. Joomla ayardaki biçemi "<şablon>-<biçem>" olarak ayrıştırır
+     * (ModuleHelper::renderModule: explode('-', $style, 2) ve ikinci parça). 1.3.0'daki 'none' değerinde ikinci parça
+     * olmadığı için her yazı gösteriminde PHP uyarısı yazılıyordu ("Undefined array key 1", 3 Ara 2026 19:00'dan beri
+     * saatte ~1.500 satır). Çıktı aynıdır: biçem renderModule'e öznitelik olarak verilir (style => none) ve Joomla ayarda
+     * biçem bulamayınca onu kullanır.
+     *
+     * @param   string  $bolum  mod_numistr_ilgili bölüm adı (ModNumistrIlgiliHelper::BOLUM_VIDEO)
+     *
+     * @return  \stdClass
+     */
+    public static function videoModulu($bolum)
+    {
+        $modul            = new \stdClass();
+        $modul->id        = 0;
+        $modul->title     = '';
+        $modul->module    = 'mod_numistr_ilgili';
+        $modul->position  = '';
+        $modul->content   = '';
+        $modul->showtitle = 0;
+        $modul->control   = '';
+        $modul->name      = 'numistr_ilgili';
+        $modul->user      = 0;
+        $modul->menuid    = 0;
+        $modul->style     = 'none';
+        $modul->params    = json_encode(array('bolum' => (string) $bolum, 'cache' => 0));
+
+        return $modul;
+    }
 }

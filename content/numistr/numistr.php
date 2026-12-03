@@ -43,6 +43,7 @@ class PlgContentNumistr extends CMSPlugin
      * 1.3.0: blog yazısının videosu başlığın hemen altında, metnin üstünde (YOOtheme yazı şablonu bu olayın çıktısını
      * başlık ile metin arasına basar). Veri ve şablon mod_numistr_ilgili'nindir (bolum=video); modül yoksa, eskiyse
      * ya da yazının videosu yoksa hiçbir şey basılmaz. Hata sayfayı asla düşürmez.
+     * 1.3.1 (4 Ara 2026): modül ayarındaki geçersiz `style => none` kalktı (her gösterimde PHP uyarısı yazdırıyordu); çıktı aynı.
      */
     public function onContentBeforeDisplay($context, &$article, &$params, $page = 0)
     {
@@ -66,19 +67,8 @@ class PlgContentNumistr extends CMSPlugin
                 return '';
             }
 
-            $modul            = new \stdClass();
-            $modul->id        = 0;
-            $modul->title     = '';
-            $modul->module    = 'mod_numistr_ilgili';
-            $modul->position  = '';
-            $modul->content   = '';
-            $modul->showtitle = 0;
-            $modul->control   = '';
-            $modul->name      = 'numistr_ilgili';
-            $modul->user      = 0;
-            $modul->menuid    = 0;
-            $modul->style     = 'none';
-            $modul->params    = json_encode(array('bolum' => ModNumistrIlgiliHelper::BOLUM_VIDEO, 'cache' => 0, 'style' => 'none'));
+            // 1.3.1: modül nesnesi yardımcıda kurulur; ayarında `style` yok (Joomla uyarısı), biçem öznitelikle verilir.
+            $modul = PlgNumistrContentHelper::videoModulu(ModNumistrIlgiliHelper::BOLUM_VIDEO);
 
             return (string) \Joomla\CMS\Helper\ModuleHelper::renderModule($modul, array('style' => 'none'));
         } catch (\Throwable $e) {

@@ -152,5 +152,17 @@ check('siteAdresi api: temiz adres değişmez', $H::siteAdresi('https://www.numi
 check('siteAdresi api: apis... dokunulmaz', $H::siteAdresi('https://www.numistr.org/apiary/x', true) === 'https://www.numistr.org/apiary/x');
 check('siteAdresi site: dokunulmaz', $H::siteAdresi('https://www.numistr.org/api/tr/x', false) === 'https://www.numistr.org/api/tr/x');
 
+// ------------------------------------------------------- 1.3.1: video modülü nesnesi ---
+$vm = $H::videoModulu('video');
+$vp = json_decode($vm->params, true);
+check('video modülü: mod_numistr_ilgili, kayıtsız (id 0), başlıksız', $vm->module === 'mod_numistr_ilgili' && $vm->id === 0 && $vm->showtitle === 0 && $vm->title === '');
+check('video modülü: ayar yalnız bolum + cache', $vp === array('bolum' => 'video', 'cache' => 0));
+check('video modülü: ayarda style yok (Joomla "<şablon>-<biçem>" bekler; tek parça değer uyarı yazdırır)', !array_key_exists('style', $vp));
+// Joomla'nın ayrıştırmasının eşi (ModuleHelper::renderModule): ayarda biçem varsa iki parçalı olmalı.
+$vs = isset($vp['style']) ? $vp['style'] : null;
+check('video modülü: Joomla ayrıştırması uyarısız', !$vs || count(explode('-', $vs, 2)) === 2);
+check('video modülü: nesnenin biçemi none', $vm->style === 'none');
+check('video modülü: bölüm adı metne çevrilir', json_decode($H::videoModulu(7)->params, true)['bolum'] === '7');
+
 echo "\n$ok ok, $fail fail\n";
 exit($fail ? 1 : 0);
