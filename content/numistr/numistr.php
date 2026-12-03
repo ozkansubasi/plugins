@@ -39,6 +39,55 @@ class PlgContentNumistr extends CMSPlugin
     /** @var array istek içi önbellek: variant => kayıt|null */
     private $kayitlar = array();
 
+    /**
+     * 1.3.0: blog yazısının videosu başlığın hemen altında, metnin üstünde (YOOtheme yazı şablonu bu olayın çıktısını
+     * başlık ile metin arasına basar). Veri ve şablon mod_numistr_ilgili'nindir (bolum=video); modül yoksa, eskiyse
+     * ya da yazının videosu yoksa hiçbir şey basılmaz. Hata sayfayı asla düşürmez.
+     */
+    public function onContentBeforeDisplay($context, &$article, &$params, $page = 0)
+    {
+        if ($context !== 'com_content.article' || !$this->app || !$this->app->isClient('site')
+            || !is_object($article) || empty($article->id)
+            || $this->app->input->getCmd('view') !== 'article'
+            || (int) $this->app->input->getInt('id') !== (int) $article->id) {
+            return '';
+        }
+
+        $yol = JPATH_SITE . '/modules/mod_numistr_ilgili/helper.php';
+
+        try {
+            if (!is_file($yol)) {
+                return '';
+            }
+
+            require_once $yol;
+
+            if (!defined('ModNumistrIlgiliHelper::BOLUM_VIDEO')) {
+                return '';
+            }
+
+            $modul            = new \stdClass();
+            $modul->id        = 0;
+            $modul->title     = '';
+            $modul->module    = 'mod_numistr_ilgili';
+            $modul->position  = '';
+            $modul->content   = '';
+            $modul->showtitle = 0;
+            $modul->control   = '';
+            $modul->name      = 'numistr_ilgili';
+            $modul->user      = 0;
+            $modul->menuid    = 0;
+            $modul->style     = 'none';
+            $modul->params    = json_encode(array('bolum' => ModNumistrIlgiliHelper::BOLUM_VIDEO, 'cache' => 0, 'style' => 'none'));
+
+            return (string) \Joomla\CMS\Helper\ModuleHelper::renderModule($modul, array('style' => 'none'));
+        } catch (\Throwable $e) {
+            \Joomla\CMS\Log\Log::add('plg_content_numistr video: ' . $e->getMessage(), \Joomla\CMS\Log\Log::WARNING, 'plg_content_numistr');
+
+            return '';
+        }
+    }
+
     public function onContentPrepare($context, &$article, &$params, $page = 0)
     {
         if (!is_object($article) || !isset($article->text)
