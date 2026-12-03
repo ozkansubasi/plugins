@@ -583,8 +583,18 @@ class AssistantController
             return;
         }
 
-        $matches = self::enrichMatches((array) $result['data'], $identity['type'], $lang);
-        $summary = self::recognitionSummary($matches, $lang);
+        $data    = (array) $result['data'];
+        $matches = self::enrichMatches($data, $identity['type'], $lang);
+        // 1.31.3 (2026-12-03) — uygulamadaki tarama ile ayni davranis: kesin eslesme yoksa AI servisinin
+        // "en yakin adaylar"i (near_matches; guven esigi altindaki ve "katalog disi" yanitlarindaki adaylar)
+        // gosterilir. Metin bunlari eslesme olarak degil aday olarak sunar.
+        $near    = $matches ? [] : self::enrichMatches(
+            ['matches' => isset($data['near_matches']) && is_array($data['near_matches']) ? $data['near_matches'] : []],
+            $identity['type'],
+            $lang
+        );
+        $reason  = isset($data['no_match_reason']) && is_string($data['no_match_reason']) ? $data['no_match_reason'] : null;
+        $summary = self::recognitionSummary($matches, $lang, $near, $reason);
 
         // Sonucu konusmaya yaz: kullanici sonraki turda "birincisini anlat" diyebilsin.
         $convId = isset($_POST['conversation_id']) ? (int) $_POST['conversation_id'] : 0;
@@ -608,7 +618,10 @@ class AssistantController
             'identity'        => $identity['type'],
             'conversation_id' => $convId ?: null,
             'answer'          => $summary['text'],
-            'matches'         => $matches,
+            // Kartlar: eslesme varsa eslesmeler, yoksa en yakin adaylar (candidates_only = true).
+            'matches'         => $matches ?: $near,
+            'candidates_only' => !$matches && (bool) $near,
+            'no_match_reason' => $reason,
             'scan_quota'      => $result['quota'],
             'request_id'      => $result['request_id'],
         ], true);
@@ -796,11 +809,15 @@ class AssistantController
      *
      * @return array{title:string,user_note:string,text:string}
      */
-    private static function recognitionSummary(array $matches, string $lang): array
+    private static function recognitionSummary(array $matches, string $lang, array $near = [], ?string $reason = null): array
     {
         $isEn      = $lang === 'en';
         $userNote  = $isEn ? '[photo uploaded]' : '[fotoğraf yüklendi]';
         $fallTitle = $isEn ? 'Coin recognition' : 'Sikke tanıma';
+
+        if (!$matches && $near) {
+            return self::candidateSummary($near, $lang, $reason, $userNote, $fallTitle);
+        }
 
         if (!$matches) {
             return [
@@ -932,6 +949,69 @@ class AssistantController
 
         return [
             'title'     => mb_substr($title, 0, 120),
+            'user_note' => $userNote,
+            'text'      => implode("\n", $out),
+        ];
+    }
+
+    /**
+     * Kesin eslesme yokken "en yakin adaylar" metni (1.31.3). Uygulamadaki tarama ekraniyla ayni dil:
+     * "Kesin eşleşme bulunamadı" + "En yakın adaylar". Hicbir aday eslesme olarak sunulmaz; konusma basligi
+     * aday adini tasimaz. "Katalog disi" yanitinda kapsam cumlesi uygulamadaki metinle aynidir.
+     *
+     * @return array{title:string,user_note:string,text:string}
+     */
+    private static function candidateSummary(array $near, string $lang, ?string $reason, string $userNote, string $fallTitle): array
+    {
+        $isEn = $lang === 'en';
+        $out  = [];
+
+        $out[] = $isEn
+            ? 'I could not find a definite match. The closest candidates:'
+            : 'Kesin bir eşleşme bulamadım. En yakın adaylar:';
+        $out[] = '';
+
+        foreach (array_values($near) as $i => $m) {
+            $t    = !empty($m['title']) ? (string) $m['title'] : ('#' . (int) ($m['article_id'] ?? 0));
+            $pct  = isset($m['confidence']) && $m['confidence'] !== null && $m['confidence'] !== ''
+                ? (int) round(((float) $m['confidence']) * 100)
+                : null;
+            $conf = $pct === null ? '' : ($isEn ? ' (' . $pct . '% similarity)' : ' (%' . $pct . ' benzerlik)');
+            $bits = [];
+            $r    = self::regionLabel($m['region'] ?? null, $lang);
+
+            if ($r !== '') {
+                $bits[] = $r;
+            }
+
+            $d = self::dateRangeLabel($m['date_from'] ?? null, $m['date_to'] ?? null, $lang);
+
+            if ($d !== '') {
+                $bits[] = $d;
+            }
+
+            $out[] = ($i + 1) . '. ' . $t . $conf . ($bits ? ' — ' . implode(' · ', $bits) : '');
+        }
+
+        $out[] = '';
+
+        if ($reason === 'out_of_catalog') {
+            $out[] = $isEn
+                ? 'The catalogue covers only coins struck at ancient mints within today\'s Türkiye. If your coin was struck at one of them, a sharper photo or adding the reverse may help.'
+                : 'Katalog yalnız bugünkü Türkiye sınırları içindeki antik darphanelerde basılmış sikkeleri kapsar. Sikkeniz bu darphanelerden birinde basıldıysa daha net bir fotoğraf ya da arka yüz eklemek sonucu iyileştirebilir.';
+        } else {
+            $out[] = $isEn
+                ? 'Treat these as leads rather than an attribution — a sharp photo on a plain background, with the coin filling the frame, and adding the other side usually help.'
+                : 'Bunlar kesin teşhis değil, ipucudur; düz zeminde, kadrajı dolduran net bir fotoğraf ve diğer yüzü eklemek genellikle yardımcı olur.';
+        }
+
+        $out[] = '';
+        $out[] = $isEn
+            ? 'Ask me about any of them (for example "tell me more about the second one") and I will go deeper.'
+            : 'İstediğiniz adayı sorabilirsiniz (örneğin "ikincisini anlat"), daha ayrıntılı anlatayım.';
+
+        return [
+            'title'     => $fallTitle,
             'user_note' => $userNote,
             'text'      => implode("\n", $out),
         ];

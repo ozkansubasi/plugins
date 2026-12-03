@@ -152,3 +152,45 @@ $r6 = $call('recognitionSummary', [$full, 'en']);
 check('EN: obverse etiketi', strpos($r6['text'], 'Obverse: Head of Athena') !== false);
 check('EN: similarity ifadesi', strpos($r6['text'], '87% similarity') !== false);
 check('EN: BC bicimi', strpos($r6['text'], '100–28 BC') !== false);
+
+// ---------------------------------------------------------------------------
+// 1.31.3 — kesin eslesme yokken EN YAKIN ADAYLAR (uygulamadaki tarama ile ayni dil).
+// Adaylar eslesme olarak sunulmaz; konusma basligi aday adini tasimaz.
+// ---------------------------------------------------------------------------
+$near = [
+    ['article_id' => 38513, 'title' => 'Sestos Aday Bir', 'region' => 'ionia-coins', 'date_from' => 98, 'date_to' => 117, 'confidence' => 0.364, 'url' => 'https://numistr.org/tr/x/38513'],
+    ['article_id' => 4166, 'title' => 'Aday Iki', 'region' => 'lycia-coins', 'confidence' => 0.305],
+];
+
+$r7 = $call('recognitionSummary', [[], 'tr', $near, 'out_of_catalog']);
+$t7 = $r7['text'];
+
+check('aday: baslik cumlesi', strpos($t7, 'Kesin bir eşleşme bulamadım. En yakın adaylar:') !== false);
+check('aday: "en yakin eslesme" denmez', strpos($t7, 'en yakın eşleşme') === false);
+check('aday: "eslestiremedim" denmez', strpos($t7, 'eşleştiremedim') === false);
+check('aday: 1. satir benzerlik + bolge + tarih', strpos($t7, '1. Sestos Aday Bir (%36 benzerlik) — İyonya · MS 98–117') !== false);
+check('aday: 2. satir tarihsiz', strpos($t7, '2. Aday Iki (%31 benzerlik) — Likya') !== false);
+check('aday: katalog disi kapsam cumlesi', strpos($t7, 'Katalog yalnız bugünkü Türkiye sınırları içindeki antik darphanelerde basılmış sikkeleri kapsar.') !== false);
+check('aday: konusma basligi aday adi DEGIL', $r7['title'] === 'Sikke tanıma');
+check('aday: soru daveti', strpos($t7, 'İstediğiniz adayı sorabilirsiniz') !== false);
+check('aday: toplam sayi sizmaz', preg_match('/\b(toplam|sonuc bulundu|adet)\b/iu', $t7) === 0);
+check('aday: dogrulandi / kesin tani iddiasi yok', preg_match('/doğrulandı|kesin teşhis(?! değil)|eşleşti\b/iu', $t7) === 0);
+
+$r8 = $call('recognitionSummary', [[], 'tr', $near, 'below_confidence']);
+check('aday (guven dusuk): kapsam cumlesi YOK', strpos($r8['text'], 'Katalog yalnız') === false);
+check('aday (guven dusuk): ipucu uyarisi', strpos($r8['text'], 'Bunlar kesin teşhis değil, ipucudur') !== false);
+
+$r9 = $call('recognitionSummary', [[], 'en', $near, 'out_of_catalog']);
+check('aday EN: baslik cumlesi', strpos($r9['text'], 'I could not find a definite match. The closest candidates:') !== false);
+check('aday EN: benzerlik bicimi', strpos($r9['text'], '1. Sestos Aday Bir (36% similarity) — Ionia · AD 98–117') !== false);
+check('aday EN: kapsam cumlesi', strpos($r9['text'], "The catalogue covers only coins struck at ancient mints within today's Türkiye.") !== false);
+check('aday EN: baslik fallback', $r9['title'] === 'Coin recognition');
+
+$r10 = $call('recognitionSummary', [$full, 'tr', $near, 'ambiguous_match']);
+check('eslesme varken adaylar yok sayilir', strpos($r10['text'], 'Fotoğrafınıza en yakın eşleşme:') !== false && strpos($r10['text'], 'Sestos Aday Bir') === false);
+
+$r11 = $call('recognitionSummary', [[], 'tr', [], 'out_of_catalog']);
+check('eslesme de aday da yok: eski yardimci mesaj', strpos($r11['text'], 'eşleştiremedim') !== false);
+
+$r12 = $call('recognitionSummary', [[], 'tr', [['article_id' => 7, 'title' => '', 'confidence' => null]], null]);
+check('aday: bassiz kayit numarayla, guvensiz kayit yuzdesiz', strpos($r12['text'], '1. #7') !== false && strpos($r12['text'], 'benzerlik') === false);
