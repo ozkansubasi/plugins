@@ -436,7 +436,6 @@ class PlgSystemNumistrauth extends CMSPlugin
         ]);
         $raw  = curl_exec($ch);
         $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
         if ($raw !== false && $http === 200) {
             $this->app->enqueueMessage(Factory::getLanguage()->_('PLG_SYSTEM_NUMISTRAUTH_MSG_PASSWORD_SENT'), 'message');
@@ -501,7 +500,6 @@ class PlgSystemNumistrauth extends CMSPlugin
         $raw  = curl_exec($ch);
         $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
-        curl_close($ch);
 
         if ($raw === false || $http !== 200) {
             $this->log('token-exchange', 'http=' . $http . ' ' . ($err ?: substr((string) $raw, 0, 300)));

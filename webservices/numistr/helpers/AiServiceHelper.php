@@ -137,7 +137,6 @@ class AiServiceHelper
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $error = curl_error($ch);
-            curl_close($ch);
 
             // Measure processing time
             $processingTime = round((microtime(true) - $startTime) * 1000);
@@ -192,7 +191,6 @@ class AiServiceHelper
 
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
 
             if ($httpCode !== 200) {
                 return array(

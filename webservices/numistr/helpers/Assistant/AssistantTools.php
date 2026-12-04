@@ -1245,7 +1245,6 @@ class NumisTRAssistantTools
         $raw  = curl_exec($ch);
         $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
-        curl_close($ch);
 
         if ($raw === false || $http < 200 || $http >= 300) {
             return ['error' => 'site search unreachable (' . ($err !== '' ? $err : 'http ' . $http) . ')'];
@@ -1385,7 +1384,6 @@ class NumisTRAssistantTools
         $raw  = curl_exec($ch);
         $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err  = curl_error($ch);
-        curl_close($ch);
 
         if ($raw === false || $http < 200 || $http >= 300) {
             return ['error' => 'knowledge base unreachable (' . ($err !== '' ? $err : 'http ' . $http) . ')'];

@@ -264,7 +264,6 @@ class Auth0ManagementClient
             $raw    = curl_exec($ch);
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $err    = curl_error($ch);
-            curl_close($ch);
 
             return array('status' => $raw === false ? 0 : $status, 'body' => $raw === false ? $err : (string) $raw);
         } catch (\Throwable $e) {
