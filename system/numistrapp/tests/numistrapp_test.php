@@ -169,6 +169,104 @@ namespace {
         && strpos($kh, '&pt=') === false && strpos($kh, '&ct=') === false);
     check('sayfa: yönlendirme mantığı değişmedi', strpos($kh, 'location.replace(U[store])') !== false && strpos($kh, 'if(!window.__nczAnalitik){git();return;}') !== false);
 
+    // 1.3.0 — çerezsiz mağaza geçişi sayacı
+    check('sayaç ucu: /tr/app/say → tr, /en/app/say/ → en', $P::sayEslesme('/tr/app/say') === 'tr' && $P::sayEslesme('/en/app/say/') === 'en');
+    check('sayaç ucu: başka yollar eşleşmez', $P::sayEslesme('/tr/app') === null && $P::sayEslesme('/tr/app/say/x') === null && $P::sayEslesme('/de/app/say') === null
+        && $P::sayEslesme('/tr/app/says') === null && $P::sayEslesme('/app/say') === null);
+    check('sayfa eşleşmesi sayaç ucunu sayfa sanmaz', $P::eslesme('/tr/app/say') === null && $P::eslesme('/tr/app') === 'tr');
+
+    $H = 'www.numistr.org';
+    check('aynı kaynak: Sec-Fetch-Site same-origin', $P::ayniKaynak(['HTTP_SEC_FETCH_SITE' => 'same-origin'], $H) === true);
+    check('aynı kaynak: Sec-Fetch-Site same-site / cross-site / none → hayır (Origin doğru olsa bile)', $P::ayniKaynak(['HTTP_SEC_FETCH_SITE' => 'same-site', 'HTTP_ORIGIN' => 'https://www.numistr.org'], $H) === false
+        && $P::ayniKaynak(['HTTP_SEC_FETCH_SITE' => 'cross-site'], $H) === false && $P::ayniKaynak(['HTTP_SEC_FETCH_SITE' => 'none'], $H) === false);
+    check('aynı kaynak: Sec-Fetch-Site yoksa Origin alan adı', $P::ayniKaynak(['HTTP_ORIGIN' => 'https://WWW.numistr.org'], $H) === true
+        && $P::ayniKaynak(['HTTP_ORIGIN' => 'https://evil.example'], $H) === false && $P::ayniKaynak(['HTTP_ORIGIN' => 'null'], $H) === false
+        && $P::ayniKaynak(['HTTP_ORIGIN' => 'https://www.numistr.org.evil.example'], $H) === false);
+    check('aynı kaynak: ikisi de yoksa Referer alan adı', $P::ayniKaynak(['HTTP_REFERER' => 'https://www.numistr.org/tr/app?utm_source=x'], $H) === true
+        && $P::ayniKaynak(['HTTP_REFERER' => 'https://l.instagram.com/?u=x'], $H) === false);
+    check('aynı kaynak: hiçbir başlık yoksa hayır', $P::ayniKaynak([], $H) === false && $P::ayniKaynak(['HTTP_ORIGIN' => '', 'HTTP_REFERER' => ' '], $H) === false);
+
+    $iphone  = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    $android = 'Mozilla/5.0 (Linux; Android 13; 2209116AG) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 OPR/86.0';
+    $insta   = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.0 (iPhone14,5; iOS 17_0)';
+    $tiktok  = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36 musical_ly_2023 BytedanceWebview/d8a21c6';
+    check('bot: arama motoru, önizleme, komut satırı, boş ad', $P::botMu('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)') && $P::botMu('facebookexternalhit/1.1')
+        && $P::botMu('curl/8.4.0') && $P::botMu('') && $P::botMu('Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X) Chrome/131 Mobile Safari/537.36 (compatible; Google-InspectionTool/1.0;)')
+        && $P::botMu('Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0') && $P::botMu('WhatsApp/2.23 A') && $P::botMu('TelegramBot (like TwitterBot)'));
+    check('bot değil: telefon tarayıcıları ve uygulama içi tarayıcılar', !$P::botMu($iphone) && !$P::botMu($android) && !$P::botMu($insta) && !$P::botMu($tiktok)
+        && !$P::botMu('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15'));
+
+    $gecerli = ['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_SITE' => 'same-origin', 'HTTP_USER_AGENT' => $iphone];
+    check('bildirim: geçerli istek', $P::sayIstek($gecerli, ['m' => 'apple', 'e' => 'instagram-sosyal-profil'], $H) === ['magaza' => 'apple', 'etiket' => 'instagram-sosyal-profil']
+        && $P::sayIstek(['REQUEST_METHOD' => 'post', 'HTTP_ORIGIN' => 'https://www.numistr.org', 'HTTP_USER_AGENT' => $tiktok], ['m' => 'google', 'e' => 'tiktok'], $H) === ['magaza' => 'google', 'etiket' => 'tiktok']);
+    check('bildirim: GET sayılmaz', $P::sayIstek(['REQUEST_METHOD' => 'GET'] + $gecerli, ['m' => 'apple', 'e' => 'x'], $H) === null);
+    check('bildirim: başka siteden gelen sayılmaz', $P::sayIstek(['HTTP_SEC_FETCH_SITE' => 'cross-site'] + $gecerli, ['m' => 'apple', 'e' => 'x'], $H) === null
+        && $P::sayIstek(['REQUEST_METHOD' => 'POST', 'HTTP_USER_AGENT' => $iphone], ['m' => 'apple', 'e' => 'x'], $H) === null);
+    check('bildirim: bot sayılmaz', $P::sayIstek(['HTTP_USER_AGENT' => 'Googlebot/2.1'] + $gecerli, ['m' => 'apple', 'e' => 'x'], $H) === null
+        && $P::sayIstek(['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_SITE' => 'same-origin'], ['m' => 'apple', 'e' => 'x'], $H) === null);
+    check('bildirim: mağaza yalnız apple ya da google', $P::sayIstek($gecerli, ['m' => 'amazon', 'e' => 'x'], $H) === null && $P::sayIstek($gecerli, ['e' => 'x'], $H) === null
+        && $P::sayIstek($gecerli, ['m' => ['apple'], 'e' => 'x'], $H) === null && $P::sayIstek($gecerli, ['m' => 'Apple', 'e' => 'x'], $H) === null);
+    check('bildirim: etiket ct kuralıyla temizlenir', $P::sayIstek($gecerli, ['m' => 'apple', 'e' => 'İnstagram Sosyal_Profil"><script>'], $H)['etiket'] === 'instagram-sosyal-profilscript'
+        && $P::sayIstek($gecerli, ['m' => 'apple', 'e' => "x'; DROP TABLE numistr_app_tiklama; --"], $H)['etiket'] === 'x-drop-table-numistr-app-tikla');
+    check('bildirim: etiket yoksa ya da boşsa sayfanın sabit etiketi', $P::sayIstek($gecerli, ['m' => 'google'], $H)['etiket'] === 'web-app-sayfasi'
+        && $P::sayIstek($gecerli, ['m' => 'google', 'e' => '%%%'], $H)['etiket'] === 'web-app-sayfasi' && $P::sayIstek($gecerli, ['m' => 'google', 'e' => ['a']], $H)['etiket'] === 'web-app-sayfasi');
+    $uzunE = $P::sayIstek($gecerli, ['m' => 'apple', 'e' => str_repeat('ab-', 30)], $H)['etiket'];
+    check('bildirim: etiket en çok 30 karakter, yalnız [a-z0-9-]', strlen($uzunE) <= 30 && preg_match('~^[a-z0-9-]+$~', $uzunE) === 1 && substr($uzunE, -1) !== '-');
+
+    check('gün: Europe/Istanbul gününe göre', $P::sayGun(new DateTimeImmutable('2026-12-03T21:30:00Z')) === '2026-12-04'
+        && $P::sayGun(new DateTimeImmutable('2026-12-03T20:59:59Z')) === '2026-12-03' && $P::sayGun(new DateTime('2026-07-01T21:00:00Z')) === '2026-07-02');
+    check('gün: bağımsız değişkensiz bugünün tarihi biçiminde', preg_match('~^\d{4}-\d{2}-\d{2}$~', $P::sayGun()) === 1);
+
+    // tablo yazımı (sahte veritabanı sürücüsü: sorguları kaydeder)
+    $sahte = new class {
+        public $sorgular = [];
+        public $satir = [0, 0, 0];
+        public $calisti = 0;
+
+        public function quoteName($ad) { return '`' . $ad . '`'; }
+        public function quote($deger) { return "'" . addslashes((string) $deger) . "'"; }
+        public function setQuery($sorgu) { $this->sorgular[] = $sorgu; return $this; }
+        public function loadRow() { return $this->satir; }
+        public function execute() { $this->calisti++; return true; }
+    };
+    $yaz = function (array $satir, $etiket = 'instagram-sosyal-profil') use ($sahte, $P) {
+        $sahte->sorgular = [];
+        $sahte->calisti  = 0;
+        $sahte->satir    = $satir;
+
+        return $P::sayYaz($sahte, 'numistr_app_tiklama', '2026-12-04', $etiket, 'apple', 'tr');
+    };
+    check('yazım: olağan durumda sayılır (okuma + ekleme)', $yaz([5, 2, 1]) === 'sayildi' && count($sahte->sorgular) === 2 && $sahte->calisti === 1);
+    check('yazım: okuma sorgusu günün toplamını, ayrı etiket sayısını ve etiketin varlığını ister', strpos($sahte->sorgular[0], 'SELECT COALESCE(SUM(`adet`), 0), COUNT(DISTINCT `etiket`), COALESCE(SUM(`etiket` = \'instagram-sosyal-profil\'), 0) FROM `numistr_app_tiklama` WHERE `gun` = \'2026-12-04\'') === 0);
+    check('yazım: ekleme sorgusu tek satırı artırır', $sahte->sorgular[1] === "INSERT INTO `numistr_app_tiklama` (`gun`, `etiket`, `magaza`, `dil`, `adet`) VALUES ('2026-12-04', 'instagram-sosyal-profil', 'apple', 'tr', 1) ON DUPLICATE KEY UPDATE `adet` = `adet` + 1");
+    check('yazım: tablo boşken (satır yok) sayılır', $yaz([]) === 'sayildi' && $sahte->calisti === 1);
+    $sahte->satir = null;
+    $sahte->sorgular = [];
+    check('yazım: okuma boş dönerse sıfır sayılır', $P::sayYaz($sahte, 'numistr_app_tiklama', '2026-12-04', 'x', 'google', 'en') === 'sayildi'
+        && strpos($sahte->sorgular[1], "VALUES ('2026-12-04', 'x', 'google', 'en', 1)") !== false);
+    check('yazım: ayrı etiket tavanında yeni etiket diger satırına gider', $yaz([100, $P::SAY_ETIKET_TAVAN, 0], 'yepyeni-etiket') === 'sayildi'
+        && strpos($sahte->sorgular[1], "VALUES ('2026-12-04', 'diger', 'apple', 'tr', 1)") !== false);
+    check('yazım: tavandayken var olan etiket kendi satırında kalır', $yaz([100, $P::SAY_ETIKET_TAVAN, 3]) === 'sayildi'
+        && strpos($sahte->sorgular[1], "'instagram-sosyal-profil'") !== false && strpos($sahte->sorgular[1], "'diger'") === false);
+    check('yazım: tavanın bir altında yeni etiket kendi adıyla', $yaz([100, $P::SAY_ETIKET_TAVAN - 1, 0], 'yeni') === 'sayildi' && strpos($sahte->sorgular[1], "'yeni'") !== false);
+    check('yazım: günlük toplam tavanında sayılmaz (ekleme yok)', $yaz([$P::SAY_GUN_TAVAN, 3, 1]) === 'tavan' && count($sahte->sorgular) === 1 && $sahte->calisti === 0);
+    check('yazım: tavanlar', $P::SAY_ETIKET_TAVAN === 60 && $P::SAY_GUN_TAVAN === 5000 && $P::SAY_TABLO === 'numistr_app_tiklama' && $P::SAY_DIGER === 'diger');
+
+    // sayfa: bildirim betiği
+    $sh = $P::sayfa('tr', 'GTM-TRH8ZR6M', $ktr, $onay, ['u' => '/tr/app/say', 'e' => 'instagram-sosyal-profil']);
+    check('sayfa: sayaç ucu ve etiket betikte', strpos($sh, 'var S="/tr/app/say",E="instagram-sosyal-profil";') !== false);
+    check('sayfa: bildirim yalnız mağaza ve etiket gönderir (sendBeacon; yoksa çerezsiz fetch)', strpos($sh, 'var d=new URLSearchParams();d.append("m",m);d.append("e",E);') !== false
+        && strpos($sh, 'if(navigator.sendBeacon){navigator.sendBeacon(S,d);}else{fetch(S,{method:"POST",body:d,keepalive:true,credentials:"omit"});}') !== false);
+    check('sayfa: bildirim yönlendirmeden hemen önce, tek sefer', strpos($sh, 'function git(){if(gitti)return;gitti=true;say(store);location.replace(U[store]);}') !== false);
+    check('sayfa: masaüstünde rozet tıklaması sayılır', strpos($sh, 'var a=document.querySelector(".rozet a."+c);if(a){a.addEventListener("click",function(){say(m);});}') !== false
+        && strpos($sh, '[["a","apple"],["g","google"]]') !== false);
+    check('sayfa: bildirim hatası yönlendirmeyi engellemez (try / catch)', strpos($sh, 'function say(m){if(!S)return;try{') !== false && strpos($sh, '}catch(e){}}') !== false);
+    check('sayfa: analitik onayı yokken de sayılır (bildirim git() içinde)', strpos($sh, 'if(!window.__nczAnalitik){git();return;}') !== false
+        && strpos($sh, 'say(store);location.replace') < strpos($sh, 'if(!window.__nczAnalitik){git();return;}'));
+    $ss = $P::sayfa('en', 'GTM-TRH8ZR6M', $ken, $onay);
+    check('sayfa: sayım kapalıyken uç yok (S=null), sayfa aynı çalışır', strpos($ss, 'var S=null,E="";') !== false && strpos($ss, 'location.replace(U[store])') !== false);
+    check('sayfa: etiket betiğe güvenli gömülür', strpos($P::sayfa('tr', 'GTM-TRH8ZR6M', $ktr, $onay, ['u' => '/tr/app/say', 'e' => '</script><b>']), '</script><b>') === false);
+
     echo "\n$gecti passed, $kaldi failed\n";
     exit($kaldi > 0 ? 1 : 0);
 }

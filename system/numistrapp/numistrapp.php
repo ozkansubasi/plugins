@@ -2,7 +2,7 @@
 /**
  * @package     NumisTR App Link
  * @subpackage  plg_system_numistrapp
- * @version     1.2.0
+ * @version     1.3.0
  * @copyright   Copyright (C) 2026 NumisTR. All rights reserved.
  * @license     GNU General Public License version 2 or later
  *
@@ -38,13 +38,25 @@
  *   belgesi 30 diyor (App Store Connect Analytics Help › Acquisition › Campaign links, 4 Ara 2026'da okundu); görevdeki 40 eski sınır.
  *   Apple bir kampanyanın sayılarını o etiketten en az 5 ilk indirme birikince gösterir: az sayıda, kaba etiket daha çabuk görünür.
  * `apple_pt` boş ya da rakam değilse App Store bağlantısına hiçbir şey eklenmez (uydurma kimlik yazılmaz). Play bağlantısı aynı.
+ *
+ * 1.3.0 (kullanıcı kararı 4 Ara 2026): çerezsiz mağaza geçişi sayacı. Sayfadaki betik mağazaya gitmeden hemen önce (telefonda
+ * kendiliğinden yönlendirme, masaüstünde rozete tıklama) `POST /tr/app/say` (ya da /en/app/say) ucuna bildirim yollar
+ * (`navigator.sendBeacon`; yönlendirmeyi bekletmez). Uç yalnız günlük toplam tutar: gün, etiket (App Store `ct` değeriyle aynı),
+ * mağaza, dil, adet → tablo `numistr_app_tiklama`. IP, çerez, kimlik, tarayıcı bilgisi ve saat SAKLANMAZ; istekteki çerezler
+ * okunmaz, yanıtla çerez gönderilmez. Çerez onayından bağımsızdır (GA4 olayı onay ister, bu sayaç istemez).
+ * Korumalar: yalnız aynı siteden gelen POST; bilinen bot tarayıcı adları sayılmaz (okunur, saklanmaz); günde en çok
+ * SAY_ETIKET_TAVAN ayrı etiket (fazlası `diger` satırına) ve SAY_GUN_TAVAN geçiş. Kararlı biri sayıyı şişirebilir: IP tutmadan
+ * tam engellenemez; sayaç iç göstergedir. Hata sayfayı ve yönlendirmeyi asla bozmaz. Ayar `tiklama_say` (0 = kapalı).
+ * Rapor: NumisTR `scripts/sunucu/app_tiklama_rapor.php`.
  */
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseInterface;
 
 class PlgSystemNumistrapp extends CMSPlugin
 {
@@ -59,6 +71,12 @@ class PlgSystemNumistrapp extends CMSPlugin
     public const APPLE_CT_VARSAYILAN = 'web-app-sayfasi';
     /** Apple'ın kampanya etiketi (ct) sınırı: 30 karakter (güncel yardım sayfası; eski belgelerde 40). */
     public const APPLE_CT_UZUNLUK    = 30;
+    /** Mağaza geçişi sayacı (1.3.0): tablo; günde en çok ayrı etiket (fazlası SAY_DIGER) ve en çok geçiş; gün sınırının saat dilimi. */
+    public const SAY_TABLO        = 'numistr_app_tiklama';
+    public const SAY_ETIKET_TAVAN = 60;
+    public const SAY_GUN_TAVAN    = 5000;
+    public const SAY_DIGER        = 'diger';
+    public const SAY_SAAT_DILIMI  = 'Europe/Istanbul';
 
     public function onAfterInitialise()
     {
@@ -66,7 +84,15 @@ class PlgSystemNumistrapp extends CMSPlugin
             return;
         }
 
-        $uri  = Uri::getInstance();
+        $uri    = Uri::getInstance();
+        $sayDil = self::sayEslesme($uri->getPath());
+
+        if ($sayDil !== null) {
+            $this->sayYanit($sayDil, (string) $uri->getHost());
+
+            return;
+        }
+
         $dil  = self::eslesme($uri->getPath());
 
         if ($dil === null) {
@@ -77,7 +103,11 @@ class PlgSystemNumistrapp extends CMSPlugin
         $onay = PluginHelper::isEnabled('system', 'numistrconsent')
             ? self::onayAyari(JPATH_ROOT . '/media/plg_system_numistrconsent/metinler.json')
             : null;
-        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $uri->getQuery(true), (string) $this->params->get('apple_pt', '')), $onay);
+        $sorgu = $uri->getQuery(true);
+        $say   = (int) $this->params->get('tiklama_say', 1) === 1
+            ? ['u' => '/' . $dil . '/app/say', 'e' => self::appleCt($sorgu)]
+            : null;
+        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $sorgu, (string) $this->params->get('apple_pt', '')), $onay, $say);
 
         $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
         $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
@@ -85,6 +115,157 @@ class PlgSystemNumistrapp extends CMSPlugin
         $this->app->sendHeaders();
         echo $html;
         $this->app->close();
+    }
+
+    /**
+     * Sayaç ucu: geçerli bildirimi sayar, her durumda gövdesiz yanıt verir (204; POST değilse 405). Hata yutulur: sayaç
+     * hiçbir koşulda site isteğini bozmaz. Yanıtla çerez gönderilmez.
+     */
+    private function sayYanit($dil, $host)
+    {
+        $durum = 204;
+
+        try {
+            if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') {
+                $durum = 405;
+            } elseif ((int) $this->params->get('tiklama_say', 1) === 1) {
+                $girdi = self::sayIstek($_SERVER, $_POST, $host);
+
+                if ($girdi !== null) {
+                    self::sayYaz(Factory::getContainer()->get(DatabaseInterface::class), self::SAY_TABLO, self::sayGun(), $girdi['etiket'], $girdi['magaza'], $dil);
+                }
+            }
+        } catch (\Throwable $e) {
+            // bilerek boş: sayım yapılamadıysa geçiş sayılmaz, kullanıcı etkilenmez
+        }
+
+        $this->app->setHeader('Status', (string) $durum, true);
+
+        if ($durum === 405) {
+            $this->app->setHeader('Allow', 'POST', true);
+        }
+
+        $this->app->setHeader('Cache-Control', 'no-store', true);
+        $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
+        $this->app->sendHeaders();
+        header_remove('Set-Cookie');                    // Joomla oturum çerezi bu yanıtla gitmesin: sayaç çerez kullanmaz
+        $this->app->close();
+    }
+
+    /**
+     * @return string|null  'tr' | 'en' | null (sayaç ucu değil)
+     */
+    public static function sayEslesme($path)
+    {
+        if (preg_match('~^/(tr|en)/app/say/?$~', (string) $path, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    /** İstek aynı siteden mi: Sec-Fetch-Site varsa o; yoksa Origin, o da yoksa Referer alan adı. Hiçbiri yoksa hayır. */
+    public static function ayniKaynak(array $server, $host)
+    {
+        $sfs = strtolower(trim((string) ($server['HTTP_SEC_FETCH_SITE'] ?? '')));
+
+        if ($sfs !== '') {
+            return $sfs === 'same-origin';
+        }
+
+        foreach (['HTTP_ORIGIN', 'HTTP_REFERER'] as $ad) {
+            $deger = trim((string) ($server[$ad] ?? ''));
+
+            if ($deger !== '') {
+                $h = parse_url($deger, PHP_URL_HOST);
+
+                return is_string($h) && $h !== '' && strcasecmp($h, (string) $host) === 0;
+            }
+        }
+
+        return false;
+    }
+
+    /** Bilinen otomatik tarayıcı adları (arama motoru, bağlantı önizlemesi, denetim aracı). Değer okunur, saklanmaz. */
+    public static function botMu($ua)
+    {
+        $ua = (string) $ua;
+
+        return $ua === '' || preg_match(
+            '~bot|crawl|spider|slurp|facebookexternalhit|meta-external|whatsapp|telegram|slack|discord|preview|curl|wget|python|go-http|'
+            . 'headless|lighthouse|pagespeed|gtmetrix|okhttp|scrapy|httpclient|java/|libwww|axios|node-fetch|monitor|uptime|pingdom|'
+            . 'google-inspectiontool|google-safety|googleother|mediapartners|feedfetcher|embedly|iframely|vkshare|bytespider~i',
+            $ua
+        ) === 1;
+    }
+
+    /**
+     * Bildirimi doğrular. → ['magaza' => 'apple'|'google', 'etiket' => string] ya da null (sayılmaz).
+     * Etiket App Store `ct` kuralıyla temizlenir ([a-z0-9-], en çok 30 karakter); boşsa sayfanın sabit etiketi.
+     */
+    public static function sayIstek(array $server, array $post, $host)
+    {
+        if (strtoupper((string) ($server['REQUEST_METHOD'] ?? '')) !== 'POST'
+            || !self::ayniKaynak($server, $host)
+            || self::botMu($server['HTTP_USER_AGENT'] ?? '')) {
+            return null;
+        }
+
+        $magaza = $post['m'] ?? null;
+
+        if ($magaza !== 'apple' && $magaza !== 'google') {
+            return null;
+        }
+
+        $etiket = self::ctParca($post['e'] ?? null);
+        $etiket = rtrim(substr($etiket !== '' ? $etiket : self::APPLE_CT_VARSAYILAN, 0, self::APPLE_CT_UZUNLUK), '-');
+
+        return ['magaza' => $magaza, 'etiket' => $etiket !== '' ? $etiket : self::APPLE_CT_VARSAYILAN];
+    }
+
+    /** Sayımın günü (SAY_SAAT_DILIMI): GA4 mülkünün saat dilimiyle aynı gün sınırı. */
+    public static function sayGun($simdi = null)
+    {
+        $dilim = new \DateTimeZone(self::SAY_SAAT_DILIMI);
+        $an    = $simdi instanceof \DateTimeInterface
+            ? (new \DateTimeImmutable('@' . $simdi->getTimestamp()))->setTimezone($dilim)
+            : new \DateTimeImmutable('now', $dilim);
+
+        return $an->format('Y-m-d');
+    }
+
+    /**
+     * Günlük sayacı bir artırır. → 'sayildi' | 'tavan' (günlük toplam tavanı doldu, sayılmadı).
+     * Günün ayrı etiket sayısı tavandaysa yeni etiket SAY_DIGER satırına yazılır (adres çubuğundan gelen etiketler tabloyu
+     * şişirmesin). $db: Joomla veritabanı sürücüsü (quote, quoteName, setQuery, loadRow, execute).
+     */
+    public static function sayYaz($db, $tablo, $gun, $etiket, $magaza, $dil)
+    {
+        $t = $db->quoteName($tablo);
+        $db->setQuery(
+            'SELECT COALESCE(SUM(' . $db->quoteName('adet') . '), 0), COUNT(DISTINCT ' . $db->quoteName('etiket') . '), '
+            . 'COALESCE(SUM(' . $db->quoteName('etiket') . ' = ' . $db->quote($etiket) . '), 0) FROM ' . $t
+            . ' WHERE ' . $db->quoteName('gun') . ' = ' . $db->quote($gun)
+        );
+        $satir = array_map('intval', array_values((array) $db->loadRow()) + [0, 0, 0]);
+
+        if ($satir[0] >= self::SAY_GUN_TAVAN) {
+            return 'tavan';
+        }
+
+        if ($satir[2] === 0 && $satir[1] >= self::SAY_ETIKET_TAVAN) {
+            $etiket = self::SAY_DIGER;
+        }
+
+        $db->setQuery(
+            'INSERT INTO ' . $t . ' (' . $db->quoteName('gun') . ', ' . $db->quoteName('etiket') . ', ' . $db->quoteName('magaza') . ', '
+            . $db->quoteName('dil') . ', ' . $db->quoteName('adet') . ') VALUES (' . $db->quote($gun) . ', ' . $db->quote($etiket) . ', '
+            . $db->quote($magaza) . ', ' . $db->quote($dil) . ', 1) ON DUPLICATE KEY UPDATE ' . $db->quoteName('adet') . ' = '
+            . $db->quoteName('adet') . ' + 1'
+        );
+        $db->execute();
+
+        return 'sayildi';
     }
 
     /**
@@ -247,8 +428,9 @@ class PlgSystemNumistrapp extends CMSPlugin
     /**
      * @param array{apple:string, google:string} $adres
      * @param array{c:string, v:string}|null    $onay  çerez eklentisi açıksa onay ayarı, kapalıysa null (1.0.0 davranışı)
+     * @param array{u:string, e:string}|null    $say   mağaza geçişi sayacı: uç yolu ve etiket; null ise sayım yok (1.3.0)
      */
-    public static function sayfa($dil, $gtmId, array $adres, $onay = null)
+    public static function sayfa($dil, $gtmId, array $adres, $onay = null, $say = null)
     {
         $t   = self::metinler($dil);
         $h   = static function ($s) {
@@ -269,13 +451,19 @@ class PlgSystemNumistrapp extends CMSPlugin
 
         $js = '(function(){'
             . 'var L=' . json_encode($dil, $jsf) . ',U=' . json_encode($adres, $jsf) . ';'
+            // 1.3.0 sayaç: mağazaya geçişten hemen önce çerezsiz bildirim (yalnız mağaza + etiket gider). S yoksa sayım kapalı.
+            . 'var S=' . json_encode(is_array($say) ? (string) $say['u'] : null, $jsf) . ',E=' . json_encode(is_array($say) ? (string) $say['e'] : '', $jsf) . ';'
+            . 'function say(m){if(!S)return;try{var d=new URLSearchParams();d.append("m",m);d.append("e",E);'
+            . 'if(navigator.sendBeacon){navigator.sendBeacon(S,d);}else{fetch(S,{method:"POST",body:d,keepalive:true,credentials:"omit"});}}catch(e){}}'
+            . '(function(r){for(var i=0;i<r.length;i++){(function(c,m){var a=document.querySelector(".rozet a."+c);'
+            . 'if(a){a.addEventListener("click",function(){say(m);});}})(r[i][0],r[i][1]);}})([["a","apple"],["g","google"]]);'
             . 'var ua=navigator.userAgent||"";'
             . 'var ios=/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);'
             . 'var android=/Android/i.test(ua);'
             . 'var store=ios?"apple":(android?"google":null);'
             . 'if(!store)return;'
             . 'document.documentElement.className+=" yonlendir";'
-            . 'var gitti=false;function git(){if(gitti)return;gitti=true;location.replace(U[store]);}'
+            . 'var gitti=false;function git(){if(gitti)return;gitti=true;say(store);location.replace(U[store]);}'
             . ($onay === null ? '' : 'if(!window.__nczAnalitik){git();return;}')
             . 'window.dataLayer=window.dataLayer||[];'
             . 'var g=window.gtag||function(){window.dataLayer.push(arguments);};'
