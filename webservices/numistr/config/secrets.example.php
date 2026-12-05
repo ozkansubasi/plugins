@@ -27,6 +27,14 @@ return [
     'revenuecat_webhook_secret' => '',
 
     /*
+     * 1.32.0 (M50) — RevenueCat REST API anahtarı: sunucu, girişli kullanıcının mağaza hakkını
+     * `GET /v1/subscribers/{app_user_id}` ile sorar (girişten önce yapılan satın almayı hesaba bağlar).
+     * RevenueCat panelinde: Project settings > API keys > yeni GİZLİ anahtar (sk_…).
+     * Boş bırakılırsa sorgu kapalıdır; webhook akışı aynen çalışır.
+     */
+    'revenuecat_api_key' => '',
+
+    /*
      * ADR-006 Faz 2 — Pro filigransız görsel imza sırrı (HMAC-SHA256).
      * com_numistr bileşeni de bu dosyayı okur (JPATH_PLUGINS/.../secrets.php); bileşen
      * ayarındaki 'hd_sign_secret' yalnızca yedek. Boş bırakılırsa özellik kapalıdır.

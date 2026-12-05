@@ -76,6 +76,11 @@ if (file_exists(__DIR__ . '/helpers/MembershipHelper.php')) {
 if (file_exists(__DIR__ . '/controllers/BillingController.php')) {
     require_once __DIR__ . '/controllers/BillingController.php';
 }
+// 1.32.0 (M50): mağaza hakkını RevenueCat'e sorarak eşitleme — MembershipHelper olmadan yüklenmez
+// (kısmi deploy /v1'i düşürmesin).
+if (class_exists('NumisTRMembershipHelper') && file_exists(__DIR__ . '/helpers/StoreSyncHelper.php')) {
+    require_once __DIR__ . '/helpers/StoreSyncHelper.php';
+}
 
 // ---- Gorsel tamamlama hatti (yonetici uclari) - optional, all-or-nothing ----
 if (file_exists(__DIR__ . '/helpers/GalleryAdminHelper.php')
@@ -726,6 +731,13 @@ class PlgWebservicesNumistr extends CMSPlugin
         try {
             $isPro = $this->authHelper->hasProSubscription($user);
 
+            // 1.32.0 (M50): girişten önce yapılan mağaza satın alması webhook'ta hesaba bağlanamaz
+            // (anonim RevenueCat kimliği). Sunucuda Pro görünmüyorsa RevenueCat'e sorulur; etkin hak
+            // varsa Pro verilir. Yalnız hak verir; hata / zaman aşımı yanıtı ve hakları değiştirmez.
+            if (!$isPro) {
+                $isPro = $this->syncStoreEntitlement((int) $user->id);
+            }
+
             // Kaynak + bitiş tarihi. Pro yetkisi Joomla GRUP üyeliğinden geliyor ve
             // grupta tarih yok; web (iyzico) aboneliğinin tarihi
             // numistr_subscriptions.current_period_end'de duruyor. Mağaza (App Store /
@@ -768,6 +780,33 @@ class PlgWebservicesNumistr extends CMSPlugin
 
         } catch (\Throwable $e) {
             $this->responseHelper->sendServerError($e);
+        }
+    }
+
+    /**
+     * 1.32.0 (M50): mağaza hakkını RevenueCat'ten sorar; etkinse Pro verir.
+     * Ayrıntı ve sınırlar: NumisTRStoreSyncHelper.
+     *
+     * @return bool  Bu istekte Pro verildiyse (ya da hak etkin bulunduysa) true
+     */
+    private function syncStoreEntitlement(int $userId): bool
+    {
+        if ($userId <= 0 || !class_exists('NumisTRStoreSyncHelper')) {
+            return false;
+        }
+
+        try {
+            $sync = new NumisTRStoreSyncHelper($this->config);
+
+            if (!$sync->isConfigured()) {
+                return false;
+            }
+
+            $res = $sync->syncUser($userId);
+
+            return ($res['result'] ?? '') === 'granted';
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 

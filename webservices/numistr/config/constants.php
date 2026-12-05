@@ -104,6 +104,20 @@ return [
         // Değer config/secrets.php içinde tutulur; boşsa endpoint 503 döner (kapalı).
         'webhook_secret' => $secrets['revenuecat_webhook_secret'] ?? '',
 
+        // 1.32.0 (M50): hak sorgusu — RevenueCat REST API v1 `GET /subscribers/{app_user_id}`.
+        // Anahtar config/secrets.php 'revenuecat_api_key'; boşsa sorgu KAPALIDIR (davranış 1.31 ile aynı).
+        'api_key' => $secrets['revenuecat_api_key'] ?? '',
+        // Pro sayılan RevenueCat hak adları (uygulama: RevenueCatConfig.proEntitlementId).
+        'entitlements' => ['pro'],
+        // Sorgu sınırları: kişi başına pencere (sn), genel saatlik tavan, istek zaman aşımı (sn),
+        // bir kullanıcı için sorgulanacak en çok kimlik.
+        'sync' => [
+            'per_user_seconds' => 300,
+            'global_per_hour'  => 120,
+            'timeout'          => 4,
+            'max_subjects'     => 3,
+        ],
+
         // SANDBOX (test) satın alımları da Pro grubunu versin mi?
         // License tester'larla test ederken true olmalı.
         'allow_sandbox' => true,
