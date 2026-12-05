@@ -22,6 +22,9 @@ class NumisTRAuthHelper
      */
     private $lastFailure = '';
 
+    /** @var string  1.32.1: bu istekte tutulan hesap oluşturma kilidinin adı ('' = yok) */
+    private $provisionLock = '';
+
     public function __construct(array $config)
     {
         $this->config = $config;
@@ -140,6 +143,18 @@ class NumisTRAuthHelper
             // 1) Önce kimlik eşlemesinden (sub -> user_id) bul
             $userId = $sub !== '' ? $this->findUserIdBySubject($sub) : 0;
 
+            // 1.32.1: ilk girişte eşzamanlı istekler aynı kişi için İKİ hesap açabiliyordu (5 Ara 2026: uygulama girişten
+            // hemen sonra aynı saniyede scan-quota + subscription × 2 çağırdı → aynı e-postayla 948 ve 949). Hesap
+            // bulunamadıysa bulma + oluşturma + eşleme adımları kişi başına tek kilit altında yürür; kilidi bekleyen
+            // istek, ilk isteğin açtığı hesabı bulur. Kilit alınamazsa (zaman aşımı / hata) eski davranışla devam edilir.
+            if ($userId <= 0) {
+                $lock = $this->acquireProvisionLock(self::provisionLockName($sub, $email));
+
+                if ($lock !== '' && $sub !== '') {
+                    $userId = $this->findUserIdBySubject($sub);
+                }
+            }
+
             // 2) Yoksa e-postadan bul
             if ($userId <= 0 && $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $requireVerified = ($auth0Config['require_email_verified'] ?? true) && $mode !== 'log_only';
@@ -194,6 +209,9 @@ class NumisTRAuthHelper
         } catch (\Throwable $e) {
             $this->dbg('jwt-exception', $e->getMessage());
             return null;
+        } finally {
+            // 1.32.1: hesap oluşturma kilidi her çıkış yolunda bırakılır (eşleme yazıldıktan sonra)
+            $this->releaseProvisionLock();
         }
     }
 
@@ -215,6 +233,72 @@ class NumisTRAuthHelper
         $data    = json_decode((string) $payload, true);
 
         return is_array($data) ? $data : null;
+    }
+
+    /**
+     * Saf: kişi başına hesap oluşturma kilidinin adı (1.32.1). MySQL kilit adı en çok 64 karakterdir.
+     * E-posta varsa e-postadan (hesaplar e-postayla eşlenir; aynı e-postalı iki kimlik de sıraya girer), yoksa sub'dan.
+     *
+     * @param string $sub   Auth0 sub
+     * @param string $email Token'daki e-posta
+     * @return string
+     */
+    public static function provisionLockName(string $sub, string $email): string
+    {
+        $key = strtolower(trim($email));
+
+        if ($key === '') {
+            $key = $sub;
+        }
+
+        return 'numistr_prov_' . sha1($key);
+    }
+
+    /**
+     * Hesap oluşturma kilidini al (MySQL GET_LOCK; en çok 5 sn bekler). Bağlantı kapanınca kilit kendiliğinden düşer.
+     *
+     * @param string $name
+     * @return string  Alındıysa kilit adı, alınamadıysa '' (çağıran kilitsiz devam eder)
+     */
+    private function acquireProvisionLock(string $name): string
+    {
+        try {
+            $db = Factory::getDbo();
+            $db->setQuery('SELECT GET_LOCK(' . $db->quote($name) . ', 5)');
+
+            if ((int) $db->loadResult() === 1) {
+                $this->provisionLock = $name;
+
+                return $name;
+            }
+
+            $this->dbg('provision-lock-timeout', 'lock not acquired, continuing without it');
+        } catch (\Throwable $e) {
+            $this->dbg('provision-lock-error', $e->getMessage());
+        }
+
+        return '';
+    }
+
+    /**
+     * Tutulan hesap oluşturma kilidini bırak (yoksa hiçbir şey yapmaz).
+     */
+    private function releaseProvisionLock(): void
+    {
+        if ($this->provisionLock === '') {
+            return;
+        }
+
+        $name                = $this->provisionLock;
+        $this->provisionLock = '';
+
+        try {
+            $db = Factory::getDbo();
+            $db->setQuery('SELECT RELEASE_LOCK(' . $db->quote($name) . ')');
+            $db->loadResult();
+        } catch (\Throwable $e) {
+            // bağlantı kapanınca kilit zaten düşer
+        }
     }
 
     /**
