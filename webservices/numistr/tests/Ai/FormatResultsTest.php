@@ -59,6 +59,23 @@ check('eski servis: modern_coin=null', $r3['modern_coin'] === null);
 $r9 = $h->formatResults(['matches' => [], 'modern_coin' => 'bozuk']);
 check('bozuk modern_coin -> null', $r9['modern_coin'] === null);
 
+// AI17 / ADR-014 (1.33.0): world_coin aynen geçer; eski servis / bozuk veri -> null
+$dunya = ['level' => 'named', 'country' => 'US', 'family' => null, 'unit' => 'dollar', 'denomination' => 0.25, 'year' => 1998];
+$r10 = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog',
+    'near_matches' => [], 'identification' => null, 'modern_coin' => null, 'world_coin' => $dunya]);
+check('world_coin (adlı) aynen geçer; neden katalog dışı, modern_coin boş',
+    $r10['world_coin'] === $dunya && $r10['no_match_reason'] === 'out_of_catalog' && $r10['modern_coin'] === null);
+check('world_coin (adlı): aday, yakın aday, kart boş geçer',
+    $r10['matches'] === [] && $r10['near_matches'] === [] && $r10['identification'] === null && $r10['reference_matches'] === []);
+$olasi = ['level' => 'possible', 'country' => null, 'family' => null, 'unit' => null, 'denomination' => null, 'year' => 2002];
+$r11 = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'below_confidence',
+    'identification' => ['level' => 'ruler'], 'world_coin' => $olasi]);
+check('world_coin (olası): yanıtın gerisi değişmeden geçer',
+    $r11['world_coin'] === $olasi && $r11['no_match_reason'] === 'below_confidence' && $r11['identification'] === ['level' => 'ruler']);
+check('eski servis: world_coin=null', $r3['world_coin'] === null && $r7['world_coin'] === null);
+$r12 = $h->formatResults(['matches' => [], 'world_coin' => 'bozuk']);
+check('bozuk world_coin -> null', $r12['world_coin'] === null);
+
 // Roma başvuru (1.31.4, 2026-12-03): reference_matches aynen geçer; eski servis / bozuk veri -> []
 $ref = [['ref' => 'ric.2.tr.123', 'title' => 'RIC II Trajan 123', 'authority' => 'Trajan', 'denomination' => 'Denarius',
     'date_from' => 103, 'date_to' => 111, 'portrait_tr' => ['Traianus'], 'portrait_en' => ['Trajan'],

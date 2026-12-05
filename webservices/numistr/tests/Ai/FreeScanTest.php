@@ -29,6 +29,29 @@ check('doğrulanmış eşleşme → hak düşer',
     $F(['matches' => [['article_id' => 3404, 'confidence' => 1.0]], 'no_match' => false, 'no_match_reason' => null]) === false);
 check('bilinmeyen neden → hak düşer', $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'Modern_Coin']) === false);
 check('no_match alanı yok (eski servis) → hak düşer', $F(['matches' => [], 'no_match_reason' => 'modern_coin']) === false);
+
+// 1.33.0 (AI17 / ADR-014): başka ülkenin güncel parası adıyla tanındıysa (world_coin.level = named) hak düşmez
+$adli  = ['level' => 'named', 'country' => 'US', 'family' => null, 'unit' => 'cent', 'denomination' => 1, 'year' => 1998];
+$olasi = ['level' => 'possible', 'country' => null, 'family' => null, 'unit' => null, 'denomination' => null, 'year' => 2002];
+check('yabancı para (adlı) → hak düşmez',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'near_matches' => [], 'world_coin' => $adli]) === true);
+check('yabancı para (adlı), near_matches alanı hiç yok → hak düşmez',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => $adli]) === true);
+check('yabancı para (olası, yalnız yıl) → hak öteki kurallara göre düşer',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'below_confidence', 'world_coin' => $olasi]) === false);
+check('olası + sikke bulunamadı → hak düşmez (eski kural geçerli)',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'no_coin_detected', 'world_coin' => $olasi]) === true);
+check('katalog dışı, world_coin yok → hak düşer (bugünkü davranış)',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => null]) === false);
+check('adlı ama aday listesi dolu (beklenmeyen yanıt) → hak düşer',
+    $F(['matches' => [['article_id' => 1]], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => $adli]) === false);
+check('adlı ama yakın aday gösteriliyor (beklenmeyen yanıt) → hak düşer',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'near_matches' => [['article_id' => 2]], 'world_coin' => $adli]) === false);
+check('adlı ama no_match değil → hak düşer',
+    $F(['matches' => [], 'no_match' => false, 'no_match_reason' => null, 'world_coin' => $adli]) === false);
+check('world_coin bozuk (dizi değil / düzey bilinmiyor) → hak düşer',
+    $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => 'named']) === false
+    && $F(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => ['level' => 'Named']]) === false);
 check('boş yanıt → hak düşer', $F([]) === false);
 
 // ---- iki yol da aynı kararı kullanıyor (kaynak düzeyi: oturumlu kota + oturumsuz deneme) ----

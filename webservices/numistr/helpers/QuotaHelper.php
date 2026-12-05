@@ -279,6 +279,10 @@ class QuotaHelper
      * Bilerek dar: no_coin_detected zayif adaylarla birlikte de gelebilir (guven < 0,50) — o yanit aday
      * gosterdigi icin hak duser. Bilinmeyen / bos neden -> hak duser (bugunku davranis).
      *
+     * 1.33.0 (AI17 / ADR-014) — baska bir ulkenin guncel parasi ADIYLA taninmissa (world_coin.level = named;
+     * servis o yanitta aday, yakin aday ve kart gondermez) hak yine dusmez. "possible" duzeyi (yalniz yil
+     * okundu) yanitin gerisini degistirmez -> o yanitta hak, oteki kurallara gore duser ya da dusmez.
+     *
      * @param   array  $aiResults  AI servis yaniti (ham)
      *
      * @return  boolean
@@ -286,10 +290,12 @@ class QuotaHelper
     public static function isFreeScan(array $aiResults)
     {
         $reason = isset($aiResults['no_match_reason']) ? $aiResults['no_match_reason'] : null;
+        $world  = isset($aiResults['world_coin']) && is_array($aiResults['world_coin']) ? $aiResults['world_coin'] : array();
+        $named  = isset($world['level']) && $world['level'] === 'named' && empty($aiResults['near_matches']);
 
         return !empty($aiResults['no_match'])
             && empty($aiResults['matches'])
-            && in_array($reason, array('modern_coin', 'no_coin_detected'), true);
+            && ($named || in_array($reason, array('modern_coin', 'no_coin_detected'), true));
     }
 
     /**

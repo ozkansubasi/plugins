@@ -259,6 +259,12 @@ class AiServiceHelper
             // (okunamayan alan null) — servis ne gönderdiyse aynen; yoksa ya da bozuksa null
             'modern_coin' => isset($aiResults['modern_coin']) && is_array($aiResults['modern_coin'])
                 ? $aiResults['modern_coin'] : null,
+            // AI17 / ADR-014 (1.33.0): başka bir ülkenin güncel madeni parası — {level named|possible, country,
+            // family, unit, denomination, year} (okunamayan alan null). named: ülke ya da para ailesi yazıdan
+            // okundu, yanıt adaysız "katalog dışı"dır; possible: yalnız yalın yıl okundu, yanıtın gerisi değişmez.
+            // Servis ne gönderdiyse aynen; alan yoksa ya da bozuksa null
+            'world_coin' => isset($aiResults['world_coin']) && is_array($aiResults['world_coin'])
+                ? $aiResults['world_coin'] : null,
             // Roma başvuru (1.31.4, 2026-12-03): sikke katalogda yokken katalog dışındaki en yakın tipler
             // (Roma darphanesi RIC tipleri, kaynak OCRE). Katalog kaydı değildir, görsel taşımaz; servis ne
             // gönderdiyse aynen (yalnız dizi olan satırlar); alan yoksa ya da bozuksa boş liste
