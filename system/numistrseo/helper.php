@@ -178,4 +178,128 @@ class PlgNumistrSeoHelper
 
         return '<link href="' . $url . '" rel="alternate" hreflang="' . $dil . '">';
     }
+
+    // ------------------------------------------------------------------ 1.2.0: bağlantı önizlemesi (og:image)
+
+    /** Sikke görselinin küçük hali (480 px, filigransız): sayfada zaten görünen görsel; sosyal ağ tarayıcıları çekebilir. */
+    public static function sikkeGorselAdresi($kok, $gorselId)
+    {
+        return rtrim((string) $kok, '/') . '/index.php?option=com_numistr&view=gorsel&format=raw&id=' . (int) $gorselId . '&wm=0';
+    }
+
+    /**
+     * Makalenin giriş görseli (`images` alanı, `image_intro`).
+     *  - sitenin kendi sikke görseli adresi → ['tur' => 'sikke', 'id' => görsel kimliği] (lisans kapısını çağıran uygular);
+     *  - `images/` altındaki dosya → ['tur' => 'dosya', 'yol' => adres için kodlanmış yol, 'dosya' => diskteki göreli yol,
+     *    'w' => int|null, 'h' => int|null, 'mime' => ...];
+     *  - başka her şey (dış adres, bilinmeyen uzantı, boş) → null.
+     */
+    public static function girisGorseli($imagesJson)
+    {
+        $j = json_decode((string) $imagesJson, true);
+        $g = is_array($j) ? trim((string) ($j['image_intro'] ?? '')) : '';
+
+        if ($g === '') {
+            return null;
+        }
+
+        if (preg_match('~^(?:https?://(?:www\.)?numistr\.org)?/?index\.php\?(.+)$~i', $g, $m)) {
+            parse_str(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), $q);
+
+            if (($q['option'] ?? '') === 'com_numistr' && ($q['view'] ?? '') === 'gorsel' && ctype_digit((string) ($q['id'] ?? ''))
+                && (int) $q['id'] > 0) {
+                return array('tur' => 'sikke', 'id' => (int) $q['id']);
+            }
+
+            return null;
+        }
+
+        $parca = explode('#', $g, 2);
+        $yol   = ltrim(preg_replace('~^https?://(?:www\.)?numistr\.org/~i', '', $parca[0]), '/');
+
+        if (preg_match('~^[a-z][a-z0-9+.-]*:~i', $yol) || strpos($yol, '..') !== false || strpos($yol, 'images/') !== 0) {
+            return null;
+        }
+
+        $mime = array('jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif');
+        $uz   = strtolower(pathinfo($yol, PATHINFO_EXTENSION));
+
+        if (!isset($mime[$uz])) {
+            return null;
+        }
+
+        $w = $h = null;
+
+        if (isset($parca[1]) && preg_match('~[?&]width=(\d+)~', $parca[1], $mw) && preg_match('~[?&]height=(\d+)~', $parca[1], $mh)
+            && (int) $mw[1] > 0 && (int) $mh[1] > 0) {
+            $w = (int) $mw[1];
+            $h = (int) $mh[1];
+        }
+
+        // Yol veritabanında kısmen kodlanmış olabilir (%20) ve Türkçe harf içerebilir: önce çöz, sonra parça parça kodla.
+        $cozuk = implode('/', array_map('rawurldecode', explode('/', $yol)));
+
+        return array('tur' => 'dosya', 'yol' => implode('/', array_map('rawurlencode', explode('/', $cozuk))), 'dosya' => $cozuk,
+            'w' => $w, 'h' => $h, 'mime' => $mime[$uz]);
+    }
+
+    /**
+     * Önizleme verisi (onizleme() girdisi). Geniş ve yeterince büyük görsel büyük kartla, öteki küçük kartla gösterilir:
+     * kare sikke görseli büyük kartta üstten ve alttan kırpılırdı.
+     */
+    public static function onizlemeVerisi($adres, $alt, $w = null, $h = null, $mime = null)
+    {
+        $w     = $w ? (int) $w : null;
+        $h     = $h ? (int) $h : null;
+        $genis = $w !== null && $h !== null && $w >= 600 && $w / $h >= 1.5;
+
+        return array('image' => (string) $adres, 'alt' => trim((string) $alt), 'width' => $w, 'height' => $h, 'type' => $mime ?: null,
+            'card' => $genis ? 'summary_large_image' : 'summary');
+    }
+
+    /**
+     * Temanın <head>'e bastığı Open Graph / Twitter etiketlerinde görseli sayfanınkiyle değiştirir.
+     * Yalnız </head>'den önceki bölüme dokunur; og:image etiketi yoksa (tema güncellemesi bloğu sildiyse) sayfa aynen kalır.
+     * Ölçüsü ya da türü bilinmeyen görselde o etiketler kaldırılır (yanlış ölçü, hiç ölçü olmamasından kötüdür).
+     */
+    public static function onizleme($html, array $og)
+    {
+        $html   = (string) $html;
+        $gorsel = trim((string) ($og['image'] ?? ''));
+        $son    = stripos($html, '</head>');
+
+        if ($gorsel === '' || $son === false) {
+            return $html;
+        }
+
+        $kafa = substr($html, 0, $son);
+
+        if (!preg_match('~<meta\s+property="og:image"\s~i', $kafa)) {
+            return $html;
+        }
+
+        $e    = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
+        $ayar = function ($ad, $deger) use (&$kafa, $e) {
+            $desen = '~([ \t]*)(<meta\s+(?:property|name)="' . preg_quote($ad, '~') . '"\s+content=")[^"]*("\s*/?>)(\r?\n)?~i';
+            $kafa  = preg_replace_callback($desen, function ($m) use ($deger, $e) {
+                return $deger === null || $deger === '' ? '' : $m[1] . $m[2] . $e($deger) . $m[3] . ($m[4] ?? '');
+            }, $kafa);
+        };
+
+        $ayar('og:image', $gorsel);
+        $ayar('twitter:image', $gorsel);
+        $ayar('og:image:type', $og['type'] ?? null);
+        $ayar('og:image:width', !empty($og['width']) && !empty($og['height']) ? (string) (int) $og['width'] : null);
+        $ayar('og:image:height', !empty($og['width']) && !empty($og['height']) ? (string) (int) $og['height'] : null);
+
+        if (trim((string) ($og['alt'] ?? '')) !== '') {
+            $ayar('og:image:alt', $og['alt']);
+        }
+
+        if (in_array($og['card'] ?? '', array('summary', 'summary_large_image'), true)) {
+            $ayar('twitter:card', $og['card']);
+        }
+
+        return $kafa . substr($html, $son);
+    }
 }

@@ -81,5 +81,57 @@ check('TR sayfada kendi dil satırı tr-TR olur',
     $H::kendiDilEtiketi(array($EN => array('relation' => 'alternate', 'attribs' => array('hreflang' => 'en-GB')), $TR => array('relation' => 'canonical', 'attribs' => array())), 'tr-TR', '')
     === '<link href="' . $TR . '" rel="alternate" hreflang="tr-TR">');
 
+// ------------------------------------------------- 1.2.0: bağlantı önizlemesi ---
+$K = 'https://www.numistr.org';
+check('sikke görseli adresi: küçük, filigransız', $H::sikkeGorselAdresi($K . '/', 118065) === $K . '/index.php?option=com_numistr&view=gorsel&format=raw&id=118065&wm=0');
+$gj = function ($v) { return json_encode(array('image_intro' => $v, 'image_fulltext' => '')); };
+check('giriş görseli: sitenin sikke görseli (tam adres)', $H::girisGorseli($gj($K . '/index.php?option=com_numistr&view=gorsel&format=raw&id=25334&wm=0')) === array('tur' => 'sikke', 'id' => 25334));
+check('giriş görseli: sikke görseli (göreli, &amp;)', $H::girisGorseli($gj('index.php?option=com_numistr&amp;view=gorsel&amp;format=raw&amp;id=7&amp;wm=1')) === array('tur' => 'sikke', 'id' => 7));
+check('giriş görseli: başka bileşen adresi → yok', $H::girisGorseli($gj($K . '/index.php?option=com_content&view=article&id=5')) === null);
+check('giriş görseli: kimliksiz sikke adresi → yok', $H::girisGorseli($gj($K . '/index.php?option=com_numistr&view=gorsel&id=abc')) === null);
+$d = $H::girisGorseli($gj('images/banners/troas_truva.jpg#joomlaImage://local-images/banners/troas_truva.jpg?width=1300&height=366'));
+check('giriş görseli: dosya + ölçü', $d === array('tur' => 'dosya', 'yol' => 'images/banners/troas_truva.jpg', 'dosya' => 'images/banners/troas_truva.jpg', 'w' => 1300, 'h' => 366, 'mime' => 'image/jpeg'));
+$d = $H::girisGorseli($gj('images/banners/Klikya_Seleukeia%20ad%20Kalykadnos(Silifke)_Kalykadnos(Göksü_Nehri).jpg#joomlaImage://local-images/x.jpg?width=1300&height=366'));
+check('giriş görseli: kısmen kodlanmış + Türkçe harf → bir kez kodlanır',
+    $d['yol'] === 'images/banners/Klikya_Seleukeia%20ad%20Kalykadnos%28Silifke%29_Kalykadnos%28G%C3%B6ks%C3%BC_Nehri%29.jpg'
+    && $d['dosya'] === 'images/banners/Klikya_Seleukeia ad Kalykadnos(Silifke)_Kalykadnos(Göksü_Nehri).jpg');
+$d = $H::girisGorseli($gj('/images/blog/kapak.PNG'));
+check('giriş görseli: ölçüsüz dosya, büyük harf uzantı', $d['w'] === null && $d['h'] === null && $d['mime'] === 'image/png' && $d['yol'] === 'images/blog/kapak.PNG');
+check('giriş görseli: sitenin tam adresli dosyası', $H::girisGorseli($gj('https://numistr.org/images/a.webp'))['yol'] === 'images/a.webp');
+check('giriş görseli: dış adres → yok', $H::girisGorseli($gj('https://upload.wikimedia.org/x/y.jpg')) === null);
+check('giriş görseli: images/ dışı → yok', $H::girisGorseli($gj('media/x.jpg')) === null && $H::girisGorseli($gj('images/../configuration.php.jpg')) === null);
+check('giriş görseli: bilinmeyen uzantı → yok', $H::girisGorseli($gj('images/x.svg')) === null && $H::girisGorseli($gj('images/x.php')) === null);
+check('giriş görseli: boş / bozuk → yok', $H::girisGorseli($gj('')) === null && $H::girisGorseli('') === null && $H::girisGorseli('{bozuk') === null && $H::girisGorseli('[]') === null);
+
+$v = $H::onizlemeVerisi($K . '/images/a.jpg', ' Başlık ', 1300, 366, 'image/jpeg');
+check('önizleme verisi: geniş görsel büyük kart', $v['card'] === 'summary_large_image' && $v['alt'] === 'Başlık' && $v['width'] === 1300 && $v['type'] === 'image/jpeg');
+check('önizleme verisi: ölçüsüz (kare sikke) küçük kart', $H::onizlemeVerisi('x', 'y')['card'] === 'summary' && $H::onizlemeVerisi('x', 'y')['width'] === null);
+check('önizleme verisi: küçük ya da kareye yakın görsel küçük kart', $H::onizlemeVerisi('x', 'y', 500, 250)['card'] === 'summary' && $H::onizlemeVerisi('x', 'y', 1200, 1000)['card'] === 'summary');
+
+$kafa = "<html><head>\n        <meta property=\"og:type\" content=\"website\">\n        <meta property=\"og:image\" content=\"$K/images/og-image.png\">\n"
+    . "        <meta property=\"og:image:type\" content=\"image/png\">\n        <meta property=\"og:image:width\" content=\"1200\">\n"
+    . "        <meta property=\"og:image:height\" content=\"630\">\n        <meta property=\"og:image:alt\" content=\"NumisTR\">\n"
+    . "        <meta name=\"twitter:card\" content=\"summary_large_image\">\n        <meta name=\"twitter:image\" content=\"$K/images/og-image.png\">\n</head>";
+$govde = "<body><p>&lt;meta property=\"og:image\" content=\"x\"&gt;</p><meta property=\"og:image\" content=\"govdedeki\"></body></html>";
+$sikke = $H::onizlemeVerisi($H::sikkeGorselAdresi($K, 118065), 'Price 2469');
+$o = $H::onizleme($kafa . $govde, $sikke);
+$adres = $K . '/index.php?option=com_numistr&amp;view=gorsel&amp;format=raw&amp;id=118065&amp;wm=0';
+check('önizleme: og:image ve twitter:image sikkenin görseli (kaçışlı)', substr_count($o, 'property="og:image" content="' . $adres . '"') === 1 && substr_count($o, 'name="twitter:image" content="' . $adres . '"') === 1);
+check('önizleme: bilinmeyen ölçü ve tür etiketleri kalkar', strpos($o, 'og:image:width') === false && strpos($o, 'og:image:height') === false && strpos($o, 'og:image:type') === false);
+check('önizleme: alt metin sayfanın başlığı', strpos($o, 'property="og:image:alt" content="Price 2469"') !== false);
+check('önizleme: kare görsel küçük kart', strpos($o, 'name="twitter:card" content="summary"') !== false);
+check('önizleme: öteki etiketler ve gövde aynen', strpos($o, '<meta property="og:type" content="website">') !== false && substr($o, -strlen($govde)) === $govde);
+check('önizleme: kalkan satırlar boş satır bırakmaz', strpos($o, "\n\n") === false && strpos($o, "\n        \n") === false);
+$o2 = $H::onizleme($kafa . $govde, $H::onizlemeVerisi($K . '/images/banners/troas_truva.jpg', 'TROAS "Truva" & Ötesi', 1300, 366, 'image/jpeg'));
+check('önizleme: dosya görseli ölçü ve türüyle', strpos($o2, 'property="og:image" content="' . $K . '/images/banners/troas_truva.jpg"') !== false
+    && strpos($o2, 'og:image:type" content="image/jpeg"') !== false && strpos($o2, 'og:image:width" content="1300"') !== false && strpos($o2, 'og:image:height" content="366"') !== false);
+check('önizleme: geniş görsel büyük kart, alt metin kaçışlı', strpos($o2, 'twitter:card" content="summary_large_image"') !== false
+    && strpos($o2, 'og:image:alt" content="TROAS &quot;Truva&quot; &amp; Ötesi"') !== false);
+check('önizleme: adresteki $ ve \\ bozulmaz', strpos($H::onizleme($kafa . $govde, $H::onizlemeVerisi($K . '/images/a$1\\2.jpg', 'x')), 'content="' . $K . '/images/a$1\\2.jpg"') !== false);
+check('önizleme: görsel boşsa sayfa aynen', $H::onizleme($kafa . $govde, array('image' => '')) === $kafa . $govde);
+$temasiz = "<html><head><title>x</title></head>" . $govde;
+check('önizleme: tema bloğu yoksa sayfa aynen (gövdedeki etikete dokunulmaz)', $H::onizleme($temasiz, $sikke) === $temasiz);
+check('önizleme: </head> yoksa sayfa aynen', $H::onizleme('<p>parça</p>', $sikke) === '<p>parça</p>');
+
 echo "\n$ok passed, $fail failed\n";
 exit($fail ? 1 : 0);

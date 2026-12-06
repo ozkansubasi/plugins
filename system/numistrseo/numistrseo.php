@@ -18,6 +18,13 @@
  *  - kök adres (/) tarayıcının ilk tercihi Türkçe değilse İngilizce ana sayfaya 302 ile gider; Türkçeyse ya da ziyaretçi
  *    daha önce dil seçtiyse (dil çerezi) Joomla'nın kendi yönlendirmesi çalışır (/tr/). /tr/ ve /en/ adresleri değişmez;
  *  - sikke dışı sayfalarda canonical satırının ezdiği KENDİ dil hreflang satırı özel etiketle yeniden basılır.
+ *
+ * 1.2.0 (6 Ara 2026; kullanıcı kararı "Sitede paylaş düğmesi") — bağlantı önizlemesinde sayfanın kendi görseli:
+ *  - sikke sayfası: sikkenin serbest lisanslı (license_ok = 1), kaynağı erişilebilir ilk görselinin küçük hali
+ *    (EN kopyada aynı coin-id'li TR kopyanın görseli; galeriyle aynı eşleme);
+ *  - blog yazısı: yazının giriş görseli (sikke görseliyse aynı lisans kapısından geçer; dosyaysa kendisi);
+ *  - uygun görsel yoksa sitenin genel görseli kalır. Etiketleri tema basar (templates/yootheme/index.php, elle eklenmiş
+ *    blok); eklenti yalnız görsel etiketlerinin değerini değiştirir. Tema bloğu yoksa hiçbir şey yapmaz.
  */
 
 defined('_JEXEC') or die;
@@ -40,6 +47,9 @@ class PlgSystemNumistrseo extends CMSPlugin
 
     /** @var array|null ['canonical' => url, 'alternates' => [hreflang => url], 'xdefault' => url|null, 'switcher' => [KOD => url]] */
     private $es = null;
+
+    /** @var array|null 1.2.0 — bağlantı önizlemesi: PlgNumistrSeoHelper::onizlemeVerisi() çıktısı */
+    private $og = null;
 
     /** 1.1.0 — kök adres: tarayıcı Türkçe değilse İngilizce ana sayfa (bkz. dosya başlığı). */
     public function onAfterInitialise()
@@ -109,6 +119,74 @@ class PlgSystemNumistrseo extends CMSPlugin
         } catch (\Throwable $e) {
             $this->es = null;   // SEO etiketi yoksa sayfa yine çalışır
         }
+
+        try {
+            $this->og = $this->onizlemeBul($in->getInt('id'));
+        } catch (\Throwable $e) {
+            $this->og = null;   // önizleme görseli bulunamazsa sitenin genel görseli kalır
+        }
+    }
+
+    /** 1.2.0 — sayfanın önizleme görseli (bkz. dosya başlığı); yoksa null. */
+    private function onizlemeBul(int $id)
+    {
+        $db  = $this->db ?: \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+        $kok = rtrim(Uri::root(), '/');
+
+        // lisans kapısı: yalnız serbest lisanslı ve kaynağı erişilebilir görsel (blog figürleriyle aynı kural)
+        $kapi = function ($q) use ($db) {
+            return $q->where($db->quoteName('license_ok') . ' = 1')->where($db->quoteName('source_unavailable') . ' = 0');
+        };
+
+        if ($this->es) {
+            $sahipler = array_filter(array_map('intval', (array) ($this->es['sahipler'] ?? array())));
+
+            if (!$sahipler) {
+                return null;
+            }
+
+            $gid = (int) $db->setQuery($kapi($db->getQuery(true)
+                ->select($db->quoteName('image_id'))
+                ->from($db->quoteName('coins_images'))
+                ->where($db->quoteName('coin_id') . ' IN (' . implode(',', $sahipler) . ')'))
+                ->order($db->quoteName('coin_id') . ' ASC, ' . $db->quoteName('ordering') . ' ASC'), 0, 1)->loadResult();
+
+            return $gid > 0
+                ? PlgNumistrSeoHelper::onizlemeVerisi(PlgNumistrSeoHelper::sikkeGorselAdresi($kok, $gid), (string) ($this->es['baslik'] ?? ''))
+                : null;
+        }
+
+        $m = $db->setQuery($db->getQuery(true)
+            ->select($db->quoteName(array('title', 'images', 'state')))
+            ->from($db->quoteName('#__content'))
+            ->where($db->quoteName('id') . ' = ' . $id))->loadObject();
+
+        if (!$m || (int) $m->state !== 1) {
+            return null;
+        }
+
+        $g = PlgNumistrSeoHelper::girisGorseli($m->images);
+
+        if ($g === null) {
+            return null;
+        }
+
+        if ($g['tur'] === 'sikke') {
+            $gid = (int) $db->setQuery($kapi($db->getQuery(true)
+                ->select($db->quoteName('image_id'))
+                ->from($db->quoteName('coins_images'))
+                ->where($db->quoteName('image_id') . ' = ' . (int) $g['id'])))->loadResult();
+
+            return $gid > 0
+                ? PlgNumistrSeoHelper::onizlemeVerisi(PlgNumistrSeoHelper::sikkeGorselAdresi($kok, $gid), (string) $m->title)
+                : null;
+        }
+
+        if (!is_file(JPATH_ROOT . '/' . $g['dosya'])) {
+            return null;
+        }
+
+        return PlgNumistrSeoHelper::onizlemeVerisi($kok . '/' . $g['yol'], (string) $m->title, $g['w'], $g['h'], $g['mime']);
     }
 
     public function onBeforeCompileHead()
@@ -168,11 +246,23 @@ class PlgSystemNumistrseo extends CMSPlugin
 
     public function onAfterRender()
     {
-        if (!$this->es || empty($this->es['switcher'])) {
+        $dil = $this->es && !empty($this->es['switcher']);
+
+        if (!$dil && !$this->og) {
             return;
         }
 
-        $this->app->setBody(PlgNumistrSeoHelper::dilDegistirici($this->app->getBody(), $this->es['switcher']));
+        $govde = (string) $this->app->getBody();
+
+        if ($dil) {
+            $govde = PlgNumistrSeoHelper::dilDegistirici($govde, $this->es['switcher']);
+        }
+
+        if ($this->og) {
+            $govde = PlgNumistrSeoHelper::onizleme($govde, $this->og);
+        }
+
+        $this->app->setBody($govde);
     }
 
     private function hesapla(int $id)
@@ -237,7 +327,15 @@ class PlgSystemNumistrseo extends CMSPlugin
         $ben = $this->url((int) $cur->id, (string) $cur->alias, (int) $cur->catid, $benim);
         // dil değiştirici: kendi dili de verilir — TR kopya /en/ yolunda açıldığında TR bağlantısı da sikkede kalsın
         $out = array('canonical' => $ben, 'alternates' => array(), 'xdefault' => null,
-            'switcher' => array($benim === 'tr-TR' ? 'TR' : 'EN' => $ben));
+            'switcher' => array($benim === 'tr-TR' ? 'TR' : 'EN' => $ben),
+            // 1.2.0: önizleme görseli — görseller Türkçe kopyaya bağlıdır (coins_images.coin_id): TR sayfada kendi görseli,
+            // EN sayfada aynı coin-id'li TR kopyaların görseli (galeri modülüyle aynı eşleme)
+            'baslik'   => (string) $cur->title,
+            'sahipler' => $benim === 'tr-TR'
+                ? array((int) $cur->id)
+                : array_values(array_map('intval', array_column(array_filter($hepsi, function ($a) {
+                    return $a['language'] !== 'en-GB';
+                }), 'id'))));
 
         if ($es) {
             $esDil = $benim === 'tr-TR' ? 'en-GB' : 'tr-TR';
