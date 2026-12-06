@@ -8,3 +8,17 @@ CREATE TABLE IF NOT EXISTS `numistr_app_tiklama` (
   `adet` INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (`gun`, `etiket`, `magaza`, `dil`)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_general_ci;
+
+-- plg_system_numistrapp 1.4.0: UTM'li açılış sayacı. Yalnız günlük toplam; kişiye ya da cihaza ait hiçbir alan yoktur.
+-- gun: Europe/Istanbul gününe göre tarih · utm_*: [a-z0-9_-] (kaynak ve ortam 30, kampanya 40 karakter; yoksa boş)
+-- sayfa_turu: ana | yerlesim | sikke | blog | app | diger
+CREATE TABLE IF NOT EXISTS `numistr_utm_acilis` (
+  `gun` DATE NOT NULL,
+  `utm_source` VARCHAR(30) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL DEFAULT '',
+  `utm_medium` VARCHAR(30) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL DEFAULT '',
+  `utm_campaign` VARCHAR(40) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL DEFAULT '',
+  `dil` CHAR(2) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `sayfa_turu` VARCHAR(10) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `adet` INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`gun`, `utm_source`, `utm_medium`, `utm_campaign`, `dil`, `sayfa_turu`)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_general_ci;

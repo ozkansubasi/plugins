@@ -2,7 +2,7 @@
 /**
  * @package     NumisTR App Link
  * @subpackage  plg_system_numistrapp
- * @version     1.3.0
+ * @version     1.4.0
  * @copyright   Copyright (C) 2026 NumisTR. All rights reserved.
  * @license     GNU General Public License version 2 or later
  *
@@ -48,6 +48,20 @@
  * SAY_ETIKET_TAVAN ayrı etiket (fazlası `diger` satırına) ve SAY_GUN_TAVAN geçiş. Kararlı biri sayıyı şişirebilir: IP tutmadan
  * tam engellenemez; sayaç iç göstergedir. Hata sayfayı ve yönlendirmeyi asla bozmaz. Ayar `tiklama_say` (0 = kapalı).
  * Rapor: NumisTR `scripts/sunucu/app_tiklama_rapor.php`.
+ *
+ * 1.4.0 (Prime NT-261207-014055r5, 7 Ara 2026): UTM'li açılış sayacı. Sitenin HER sayfasına (uygulama sayfası dahil) küçük bir
+ * betik eklenir; adreste utm_source / utm_medium / utm_campaign varsa `POST /tr/app/acilis` (ya da /en/app/acilis) ucuna bildirim
+ * yollar (`navigator.sendBeacon`). Uç yalnız günlük toplam tutar: gün, utm_source, utm_medium, utm_campaign, dil, sayfa türü, adet
+ * → tablo `numistr_utm_acilis`. IP, çerez, kimlik, tarayıcı bilgisi ve saat SAKLANMAZ. Çerez onayından bağımsızdır: GA4 çerez
+ * onayı yüzünden web ziyaretçilerinin bir bölümünü görmüyor (Prime ölçümü, 1–4 Ara: 65 organik tıklamaya 17 oturum).
+ * Neden betik (sunucuda sayım değil): betik çalıştırmayan botlar ve bağlantı önizlemeleri kendiliğinden dışarıda kalır; sayfa
+ * önbellekten gelse de betik tarayıcıda çalışır. Ek ayıklama: bilinen bot tarayıcı adları (okunur, saklanmaz), otomasyonla
+ * sürülen tarayıcı (`navigator.webdriver`), sayfa yenileme ve geri / ileri gezinme sayılmaz; ön işleme (prerender) bitene dek beklenir.
+ * Değerler temizlenir ([a-z0-9_-]; kaynak ve ortam 30, kampanya 40 karakter). Sayfa türü sunucuda adresten bulunur: ana, yerlesim,
+ * sikke, blog, app, diger (makale kimliği ya da menü yolu → kategori kökü; kökler site haritası üreticisiyle aynı).
+ * Korumalar: yalnız aynı siteden gelen POST; günde en çok ACILIS_BILESIM_TAVAN ayrı (kaynak, ortam, kampanya), fazlası `diger`
+ * kaynağına; günde en çok ACILIS_GUN_TAVAN açılış. Hata sayfayı asla bozmaz. Ayar `acilis_say` (0 = kapalı).
+ * Deneme satırları `utm_source = deneme` ile ayrılır (rapor varsayılan olarak göstermez).
  */
 
 defined('_JEXEC') or die;
@@ -77,6 +91,20 @@ class PlgSystemNumistrapp extends CMSPlugin
     public const SAY_GUN_TAVAN    = 5000;
     public const SAY_DIGER        = 'diger';
     public const SAY_SAAT_DILIMI  = 'Europe/Istanbul';
+    /** UTM'li açılış sayacı (1.4.0): tablo; günde en çok ayrı (kaynak, ortam, kampanya) bileşimi ve en çok açılış. */
+    public const ACILIS_TABLO         = 'numistr_utm_acilis';
+    public const ACILIS_BILESIM_TAVAN = 200;
+    public const ACILIS_GUN_TAVAN     = 20000;
+    public const ACILIS_DIGER         = 'diger';
+    /** Alan uzunlukları: utm_source, utm_medium, utm_campaign. */
+    public const ACILIS_UZUNLUK       = ['s' => 30, 'm' => 30, 'c' => 40];
+    public const ACILIS_TURLER        = ['ana', 'yerlesim', 'sikke', 'blog', 'app', 'diger'];
+    /** Bölümlerin kök kategorileri; site haritası üreticisiyle aynı (NumisTR scripts/sunucu/site_haritasi.php KOK_BOLUM). */
+    public const ACILIS_KOK           = [16 => 'sikke', 47 => 'sikke', 70 => 'yerlesim', 71 => 'yerlesim', 8 => 'blog', 106 => 'blog'];
+    /** Bölüm giriş sayfaları tek başına makaledir (kategoriye bağlı değil): yolun ilk parçası → tür. */
+    public const ACILIS_GIRIS         = [
+        'anatolian-coins' => 'sikke', 'ancient-settlements' => 'yerlesim', 'antik-yerlesimler' => 'yerlesim', 'blog' => 'blog',
+    ];
 
     public function onAfterInitialise()
     {
@@ -89,6 +117,14 @@ class PlgSystemNumistrapp extends CMSPlugin
 
         if ($sayDil !== null) {
             $this->sayYanit($sayDil, (string) $uri->getHost());
+
+            return;
+        }
+
+        $acilisDil = self::acilisEslesme($uri->getPath());
+
+        if ($acilisDil !== null) {
+            $this->acilisYanit($acilisDil, (string) $uri->getHost());
 
             return;
         }
@@ -107,7 +143,8 @@ class PlgSystemNumistrapp extends CMSPlugin
         $say   = (int) $this->params->get('tiklama_say', 1) === 1
             ? ['u' => '/' . $dil . '/app/say', 'e' => self::appleCt($sorgu)]
             : null;
-        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $sorgu, (string) $this->params->get('apple_pt', '')), $onay, $say);
+        $html = self::sayfa($dil, $gtm, self::magazaAdresleri($dil, $sorgu, (string) $this->params->get('apple_pt', '')), $onay, $say,
+            (int) $this->params->get('acilis_say', 1) === 1);
 
         $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
         $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
@@ -115,6 +152,273 @@ class PlgSystemNumistrapp extends CMSPlugin
         $this->app->sendHeaders();
         echo $html;
         $this->app->close();
+    }
+
+    /**
+     * 1.4.0 — sitenin her HTML sayfasına UTM'li açılış betiğini ekler (uygulama sayfası kendi betiğini basar).
+     * Betik her sayfada aynıdır (dil ve adres tarayıcıda okunur): sayfa önbelleğiyle uyumludur. Hata sayfayı bozmaz.
+     */
+    public function onBeforeCompileHead()
+    {
+        try {
+            if (!$this->app->isClient('site') || (int) $this->params->get('acilis_say', 1) !== 1) {
+                return;
+            }
+
+            $doc = $this->app->getDocument();
+
+            if ($doc && $doc->getType() === 'html') {
+                $doc->addCustomTag('<script>' . self::acilisBetik() . '</script>');
+            }
+        } catch (\Throwable $e) {
+            // bilerek boş
+        }
+    }
+
+    /**
+     * Açılış ucu: geçerli bildirimi sayar, her durumda gövdesiz yanıt verir (204; POST değilse 405). Hata yutulur.
+     */
+    private function acilisYanit($dil, $host)
+    {
+        $durum = 204;
+
+        try {
+            if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? '')) !== 'POST') {
+                $durum = 405;
+            } elseif ((int) $this->params->get('acilis_say', 1) === 1) {
+                $girdi = self::acilisIstek($_SERVER, $_POST, $host);
+
+                if ($girdi !== null) {
+                    $db = Factory::getContainer()->get(DatabaseInterface::class);
+                    self::acilisYaz($db, self::ACILIS_TABLO, self::sayGun(), $girdi['s'], $girdi['m'], $girdi['c'], $dil, self::sayfaTuru($db, $dil, $girdi['p']));
+                }
+            }
+        } catch (\Throwable $e) {
+            // bilerek boş: sayım yapılamadıysa açılış sayılmaz, kullanıcı etkilenmez
+        }
+
+        $this->govdesizYanit($durum);
+    }
+
+    /** Sayaç uçlarının ortak yanıtı: gövde yok, önbellek yok, çerez yok. */
+    private function govdesizYanit($durum)
+    {
+        $this->app->setHeader('Status', (string) $durum, true);
+
+        if ($durum === 405) {
+            $this->app->setHeader('Allow', 'POST', true);
+        }
+
+        $this->app->setHeader('Cache-Control', 'no-store', true);
+        $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
+        $this->app->sendHeaders();
+        header_remove('Set-Cookie');                    // Joomla oturum çerezi bu yanıtla gitmesin: sayaç çerez kullanmaz
+        $this->app->close();
+    }
+
+    /**
+     * @return string|null  'tr' | 'en' | null (açılış ucu değil)
+     */
+    public static function acilisEslesme($path)
+    {
+        if (preg_match('~^/(tr|en)/app/acilis/?$~', (string) $path, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * UTM değeri: küçük harf, Türkçe harfler ASCII karşılığına, boşluk . + / tireye; yalnız [a-z0-9_-] kalır
+     * (alt çizgi korunur: `paid_social`); baştaki ve sondaki tire / alt çizgi atılır; $uzunluk karakterde kırpılır.
+     */
+    public static function utmParca($deger, $uzunluk)
+    {
+        if (!is_string($deger)) {
+            return '';
+        }
+
+        $d = strtr(substr($deger, 0, 400), [
+            'ç' => 'c', 'Ç' => 'c', 'ğ' => 'g', 'Ğ' => 'g', 'ı' => 'i', 'İ' => 'i',
+            'ö' => 'o', 'Ö' => 'o', 'ş' => 's', 'Ş' => 's', 'ü' => 'u', 'Ü' => 'u',
+        ]);
+        $d = strtolower($d);
+        $d = (string) preg_replace('~[\s.+/]+~', '-', $d);
+        $d = (string) preg_replace('~[^a-z0-9_-]~', '', $d);
+        $d = (string) preg_replace('~-{2,}~', '-', $d);
+        $d = trim($d, '-_');
+
+        return rtrim(substr($d, 0, max(1, (int) $uzunluk)), '-_');
+    }
+
+    /**
+     * Açılış bildirimini doğrular. → ['s' => kaynak, 'm' => ortam, 'c' => kampanya, 'p' => sayfa yolu] ya da null (sayılmaz).
+     * Üç UTM alanından en az biri dolu olmalı. Tarayıcı adı yalnız bot ayıklaması için okunur, saklanmaz.
+     */
+    public static function acilisIstek(array $server, array $post, $host)
+    {
+        if (strtoupper((string) ($server['REQUEST_METHOD'] ?? '')) !== 'POST'
+            || !self::ayniKaynak($server, $host)
+            || self::botMu($server['HTTP_USER_AGENT'] ?? '')) {
+            return null;
+        }
+
+        $s = self::utmParca($post['s'] ?? null, self::ACILIS_UZUNLUK['s']);
+        $m = self::utmParca($post['m'] ?? null, self::ACILIS_UZUNLUK['m']);
+        $c = self::utmParca($post['c'] ?? null, self::ACILIS_UZUNLUK['c']);
+
+        if ($s === '' && $m === '' && $c === '') {
+            return null;
+        }
+
+        $p = $post['p'] ?? null;
+
+        return ['s' => $s, 'm' => $m, 'c' => $c, 'p' => is_string($p) ? substr($p, 0, 300) : ''];
+    }
+
+    /**
+     * Sayfa türü: 'ana' | 'yerlesim' | 'sikke' | 'blog' | 'app' | 'diger'. Yol tarayıcıdan gelir (güvenilmez); yalnız bu sabit
+     * değerlerden birine çevrilir. Sıra: ana sayfa → uygulama sayfası → makale kimliği (yolun son parçası "123-ad") →
+     * menü yolu (en uzun eşleşen) → bölüm giriş sayfaları → diger. $db: Joomla sürücüsü (quote, quoteName, setQuery, loadResult).
+     */
+    public static function sayfaTuru($db, $dil, $yol)
+    {
+        $yol = is_string($yol) ? strtok($yol, '?#') : '';
+
+        if (!is_string($yol) || $yol === '' || $yol[0] !== '/' || strlen($yol) > 300 || preg_match('~^[A-Za-z0-9/_.%-]+$~', $yol) !== 1) {
+            return 'diger';
+        }
+
+        $yol = rtrim($yol, '/');
+
+        if ($yol === '' || $yol === '/tr' || $yol === '/en') {
+            return 'ana';
+        }
+
+        if (preg_match('~^/(tr|en)/app$~', $yol) === 1) {
+            return 'app';
+        }
+
+        if (preg_match('~^/(tr|en)/(.+)$~', $yol, $m) !== 1) {
+            return 'diger';
+        }
+
+        $parcalar = explode('/', $m[2]);
+        $son      = end($parcalar);
+        $kokler   = implode(',', array_map('intval', array_keys(self::ACILIS_KOK)));
+        $kat      = $db->quoteName('#__categories');
+        $kokSorgu = static function ($kosul, $ekBirlesim = '') use ($db, $kat, $kokler) {
+            $db->setQuery(
+                'SELECT p.id FROM ' . $kat . ' AS c ' . $ekBirlesim . ' INNER JOIN ' . $kat . ' AS p ON p.lft <= c.lft AND p.rgt >= c.rgt'
+                . ' WHERE ' . $kosul . ' AND p.id IN (' . $kokler . ') LIMIT 1'
+            );
+
+            return (int) $db->loadResult();
+        };
+        $makaleKoku = static function ($id) use ($db, $kokSorgu) {
+            return $kokSorgu('a.id = ' . (int) $id, 'INNER JOIN ' . $db->quoteName('#__content') . ' AS a ON a.catid = c.id');
+        };
+        $tur = static function ($kok) {
+            return self::ACILIS_KOK[(int) $kok] ?? null;
+        };
+
+        // 1) makale: yolun son parçası "123-ad"
+        if (preg_match('~^([0-9]{1,9})-~', (string) $son, $k) === 1) {
+            return $tur($makaleKoku((int) $k[1])) ?? 'diger';
+        }
+
+        // 2) menü yolu: en uzun eşleşen yayınlanmış site menü öğesi (dil ya da bütün diller)
+        $adaylar = [];
+
+        for ($i = count($parcalar); $i >= 1 && count($adaylar) < 6; $i--) {
+            $adaylar[] = $db->quote(implode('/', array_slice($parcalar, 0, $i)));
+        }
+
+        $db->setQuery(
+            'SELECT ' . $db->quoteName('link') . ' FROM ' . $db->quoteName('#__menu') . ' WHERE ' . $db->quoteName('client_id') . ' = 0 AND '
+            . $db->quoteName('published') . ' = 1 AND ' . $db->quoteName('language') . ' IN (' . $db->quote('*') . ', '
+            . $db->quote($dil === 'tr' ? 'tr-TR' : 'en-GB') . ') AND ' . $db->quoteName('path') . ' IN (' . implode(',', $adaylar) . ')'
+            . ' ORDER BY CHAR_LENGTH(' . $db->quoteName('path') . ') DESC LIMIT 1'
+        );
+        $baglanti = (string) $db->loadResult();
+
+        if ($baglanti !== '' && strpos($baglanti, 'option=com_content') !== false && preg_match('~[?&]id=([0-9]{1,9})~', $baglanti, $k) === 1) {
+            $kok = strpos($baglanti, 'view=article') !== false
+                ? $makaleKoku((int) $k[1])
+                : $kokSorgu('c.id = ' . (int) $k[1] . ' AND c.extension = ' . $db->quote('com_content'));
+
+            if ($tur($kok) !== null) {
+                return $tur($kok);
+            }
+        }
+
+        // 3) bölüm giriş sayfaları (tek başına makale)
+        return self::ACILIS_GIRIS[strtolower($parcalar[0])] ?? 'diger';
+    }
+
+    /**
+     * Günlük açılış sayacını bir artırır. → 'sayildi' | 'tavan' (günlük toplam tavanı doldu, sayılmadı).
+     * Günün ayrı (kaynak, ortam, kampanya) bileşimi tavandaysa yeni bileşim ACILIS_DIGER kaynağına (ortam ve kampanya boş) yazılır.
+     */
+    public static function acilisYaz($db, $tablo, $gun, $kaynak, $ortam, $kampanya, $dil, $tur)
+    {
+        $tur = in_array($tur, self::ACILIS_TURLER, true) ? $tur : 'diger';
+        $dil = $dil === 'tr' ? 'tr' : 'en';
+        $t   = $db->quoteName($tablo);
+        $q   = static function ($ad) use ($db) {
+            return $db->quoteName($ad);
+        };
+        $ayni = $q('utm_source') . ' = ' . $db->quote($kaynak) . ' AND ' . $q('utm_medium') . ' = ' . $db->quote($ortam)
+            . ' AND ' . $q('utm_campaign') . ' = ' . $db->quote($kampanya);
+        $db->setQuery(
+            'SELECT COALESCE(SUM(' . $q('adet') . '), 0), COUNT(DISTINCT ' . $q('utm_source') . ', ' . $q('utm_medium') . ', ' . $q('utm_campaign') . '), '
+            . 'COALESCE(SUM(' . $ayni . '), 0) FROM ' . $t . ' WHERE ' . $q('gun') . ' = ' . $db->quote($gun)
+        );
+        $satir = array_map('intval', array_values((array) $db->loadRow()) + [0, 0, 0]);
+
+        if ($satir[0] >= self::ACILIS_GUN_TAVAN) {
+            return 'tavan';
+        }
+
+        if ($satir[2] === 0 && $satir[1] >= self::ACILIS_BILESIM_TAVAN) {
+            $kaynak   = self::ACILIS_DIGER;
+            $ortam    = '';
+            $kampanya = '';
+        }
+
+        $db->setQuery(
+            'INSERT INTO ' . $t . ' (' . $q('gun') . ', ' . $q('utm_source') . ', ' . $q('utm_medium') . ', ' . $q('utm_campaign') . ', '
+            . $q('dil') . ', ' . $q('sayfa_turu') . ', ' . $q('adet') . ') VALUES (' . $db->quote($gun) . ', ' . $db->quote($kaynak) . ', '
+            . $db->quote($ortam) . ', ' . $db->quote($kampanya) . ', ' . $db->quote($dil) . ', ' . $db->quote($tur) . ', 1)'
+            . ' ON DUPLICATE KEY UPDATE ' . $q('adet') . ' = ' . $q('adet') . ' + 1'
+        );
+        $db->execute();
+
+        return 'sayildi';
+    }
+
+    /**
+     * Sayfaya eklenen açılış betiği (etiketsiz). Adreste utm_source / utm_medium / utm_campaign yoksa hiçbir şey yapmaz.
+     * Gönderilen: s, m, c (ham UTM değerleri; sunucu temizler) ve p (sayfa yolu). Çerez, depolama ya da kimlik kullanmaz.
+     * Sayılmayanlar: otomasyonla sürülen tarayıcı, sayfa yenileme, geri / ileri gezinme; ön işlemede (prerender) görünene dek bekler.
+     */
+    public static function acilisBetik()
+    {
+        return '(function(){try{var w=window,d=document,n=navigator;'
+            . 'function gonder(){try{'
+            . 'var q=w.location.search||"";if(q.indexOf("utm_")<0)return;'
+            . 'if(n.webdriver)return;'
+            . 'var g=w.performance&&w.performance.getEntriesByType?w.performance.getEntriesByType("navigation")[0]:null;'
+            . 'if(g&&(g.type==="reload"||g.type==="back_forward"))return;'
+            . 'var p=new URLSearchParams(q),s=p.get("utm_source")||"",m=p.get("utm_medium")||"",c=p.get("utm_campaign")||"";'
+            . 'if(!s&&!m&&!c)return;'
+            . 'var b=new URLSearchParams();b.append("s",s.slice(0,120));b.append("m",m.slice(0,120));b.append("c",c.slice(0,120));'
+            . 'b.append("p",(w.location.pathname||"").slice(0,300));'
+            . 'var u="/"+(/^tr/i.test(d.documentElement.lang||"")?"tr":"en")+"/app/acilis";'
+            . 'if(n.sendBeacon){n.sendBeacon(u,b);}else{w.fetch(u,{method:"POST",body:b,keepalive:true,credentials:"omit"});}'
+            . '}catch(e){}}'
+            . 'if(d.prerendering){d.addEventListener("prerenderingchange",gonder,{once:true});}else{gonder();}'
+            . '}catch(e){}})();';
     }
 
     /**
@@ -139,17 +443,7 @@ class PlgSystemNumistrapp extends CMSPlugin
             // bilerek boş: sayım yapılamadıysa geçiş sayılmaz, kullanıcı etkilenmez
         }
 
-        $this->app->setHeader('Status', (string) $durum, true);
-
-        if ($durum === 405) {
-            $this->app->setHeader('Allow', 'POST', true);
-        }
-
-        $this->app->setHeader('Cache-Control', 'no-store', true);
-        $this->app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
-        $this->app->sendHeaders();
-        header_remove('Set-Cookie');                    // Joomla oturum çerezi bu yanıtla gitmesin: sayaç çerez kullanmaz
-        $this->app->close();
+        $this->govdesizYanit($durum);
     }
 
     /**
@@ -194,7 +488,8 @@ class PlgSystemNumistrapp extends CMSPlugin
         return $ua === '' || preg_match(
             '~bot|crawl|spider|slurp|facebookexternalhit|meta-external|whatsapp|telegram|slack|discord|preview|curl|wget|python|go-http|'
             . 'headless|lighthouse|pagespeed|gtmetrix|okhttp|scrapy|httpclient|java/|libwww|axios|node-fetch|monitor|uptime|pingdom|'
-            . 'google-inspectiontool|google-safety|googleother|mediapartners|feedfetcher|embedly|iframely|vkshare|bytespider~i',
+            . 'google-inspectiontool|google-safety|googleother|mediapartners|feedfetcher|embedly|iframely|vkshare|bytespider|'
+            . 'google-adwords|google-ads|adsbot|ptst|ia_archiver|facebookcatalog~i',
             $ua
         ) === 1;
     }
@@ -429,8 +724,9 @@ class PlgSystemNumistrapp extends CMSPlugin
      * @param array{apple:string, google:string} $adres
      * @param array{c:string, v:string}|null    $onay  çerez eklentisi açıksa onay ayarı, kapalıysa null (1.0.0 davranışı)
      * @param array{u:string, e:string}|null    $say   mağaza geçişi sayacı: uç yolu ve etiket; null ise sayım yok (1.3.0)
+     * @param bool                              $acilis UTM'li açılış betiği eklensin mi (1.4.0)
      */
-    public static function sayfa($dil, $gtmId, array $adres, $onay = null, $say = null)
+    public static function sayfa($dil, $gtmId, array $adres, $onay = null, $say = null, $acilis = false)
     {
         $t   = self::metinler($dil);
         $h   = static function ($s) {
@@ -520,6 +816,6 @@ class PlgSystemNumistrapp extends CMSPlugin
             . '<a class="g" href="' . $h($adres['google']) . '"><img src="' . $h($t['google_badge']) . '" alt="' . $h($t['google']) . '"></a>'
             . '</div>'
             . '<a class="site" href="' . $h($t['home']) . '">' . $h($t['site']) . '</a>'
-            . '</main><script>' . $js . '</script></body></html>';
+            . '</main>' . ($acilis ? '<script>' . self::acilisBetik() . '</script>' : '') . '<script>' . $js . '</script></body></html>';
     }
 }

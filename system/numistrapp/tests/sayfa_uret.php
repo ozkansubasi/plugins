@@ -36,5 +36,6 @@ namespace {
         'onayli'   => $P::sayfa('tr', 'GTM-TRH8ZR6M', $adres, $onay, $say),      // çerez eklentisi açık (canlıdaki kip)
         'onaysiz'  => $P::sayfa('tr', 'GTM-TRH8ZR6M', $adres, null, $say),       // çerez eklentisi kapalı
         'sayimsiz' => $P::sayfa('tr', 'GTM-TRH8ZR6M', $adres, $onay, null),      // sayaç ayarı kapalı
+        'acilis_betik' => $P::acilisBetik(),                                     // 1.4.0: UTM'li açılış betiği (etiketsiz)
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
