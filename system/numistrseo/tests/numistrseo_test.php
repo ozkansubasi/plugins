@@ -48,5 +48,38 @@ $iki = array(array('id' => 5000, 'title' => 'X', 'language' => '*'), array('id' 
              array('id' => 20000, 'title' => 'X', 'language' => 'en-GB'));
 check('iki TR kopya: EN eşi en küçük TR\'yi seçer → 5001 karşılıksız', $H::karsilikliMi($iki, $iki[2], 5001) === false && $H::karsilikliMi($iki, $iki[2], 5000) === true);
 
+// ------------------------------------------------------- 1.1.0: kök adres, tarayıcı dili ---
+check('Türkçe tarayıcı (tr-TR,tr;q=0.9,en;q=0.8) → Türkçe', $H::tarayiciTurkce('tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7') === true);
+check('yalın "tr" → Türkçe', $H::tarayiciTurkce('tr') === true);
+check('İngilizce, Almanca, Fransızca tarayıcı → Türkçe değil',
+    $H::tarayiciTurkce('en-GB,en;q=0.9') === false && $H::tarayiciTurkce('de-DE,de;q=0.9,en;q=0.8') === false && $H::tarayiciTurkce('fr') === false);
+check('ilk tercih İngilizce, Türkçe ikinci → Türkçe değil', $H::tarayiciTurkce('en-US,en;q=0.9,tr;q=0.8') === false);
+check('q değerine göre en yüksek tercih: Türkçe 1.0, İngilizce 0.5 (sıra ters yazılmış) → Türkçe', $H::tarayiciTurkce('en;q=0.5, tr-TR;q=1.0') === true);
+check('başlık yok / boş / yalnız * (arama motoru) → Türkçe değil',
+    $H::tarayiciTurkce(null) === false && $H::tarayiciTurkce('') === false && $H::tarayiciTurkce('*') === false && $H::tarayiciTurkce(array('tr')) === false);
+check('"tr" ile başlayan başka dil kodu (trv) Türkçe sayılmaz', $H::tarayiciTurkce('trv') === false);
+
+// ------------------------------------------------------- 1.1.0: kendi dil hreflang satırı ---
+$EN = 'https://www.numistr.org/en/ionia-settlements/32911-ephesus-arsinoe-ia';
+$TR = 'https://www.numistr.org/tr/ionya-yerlesimleri/31302-ephesus-arsinoe-ia';
+// canlıdaki durum: Joomla'nın kendi dil satırı canonical ile aynı adreste olduğu için ezilmiş
+$links = array($TR => array('relation' => 'alternate', 'relType' => 'rel', 'attribs' => array('hreflang' => 'tr-TR')),
+               $EN => array('relation' => 'canonical', 'relType' => 'rel', 'attribs' => array()));
+check('EN sayfada kendi dil satırı eksik → canonical adresiyle en-GB etiketi',
+    $H::kendiDilEtiketi($links, 'en-GB', 'https://baska.example/') === '<link href="' . $EN . '" rel="alternate" hreflang="en-GB">');
+$tam = $links + array('https://x/en' => array('relation' => 'alternate', 'attribs' => array('hreflang' => 'en-GB')));
+check('kendi dil satırı zaten varsa null', $H::kendiDilEtiketi($tam, 'en-GB', $EN) === null);
+check('çevirisi olmayan sayfa (başka dilde hreflang yok) → null',
+    $H::kendiDilEtiketi(array($EN => array('relation' => 'canonical', 'attribs' => array())), 'en-GB', $EN) === null && $H::kendiDilEtiketi(array(), 'en-GB', $EN) === null);
+$canonicalsiz = array($TR => array('relation' => 'alternate', 'attribs' => array('hreflang' => 'tr-TR')));
+check('canonical yoksa verilen adres kullanılır', $H::kendiDilEtiketi($canonicalsiz, 'en-GB', $EN) === '<link href="' . $EN . '" rel="alternate" hreflang="en-GB">');
+$kacisli = array($TR => array('relation' => 'alternate', 'attribs' => array('hreflang' => 'tr-TR')),
+                 'https://www.numistr.org/en/x?a=1&amp;b=2' => array('relation' => 'canonical', 'attribs' => array()));
+check('kaçışlı canonical iki kez kaçırılmaz', $H::kendiDilEtiketi($kacisli, 'en-GB', '') === '<link href="https://www.numistr.org/en/x?a=1&amp;b=2" rel="alternate" hreflang="en-GB">');
+check('bozuk dil etiketi → null (etikete ham metin girmez)', $H::kendiDilEtiketi($canonicalsiz, 'en-GB"><script>', $EN) === null);
+check('TR sayfada kendi dil satırı tr-TR olur',
+    $H::kendiDilEtiketi(array($EN => array('relation' => 'alternate', 'attribs' => array('hreflang' => 'en-GB')), $TR => array('relation' => 'canonical', 'attribs' => array())), 'tr-TR', '')
+    === '<link href="' . $TR . '" rel="alternate" hreflang="tr-TR">');
+
 echo "\n$ok passed, $fail failed\n";
 exit($fail ? 1 : 0);

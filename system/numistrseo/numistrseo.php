@@ -11,12 +11,21 @@
  *  - dil değiştirici (YOOtheme `mod-languages`) karşı dilde ana sayfa yerine aynı sikkenin kopyasına gider.
  * Joomla ilişkilendirmesi (#__associations) KULLANILMAZ: TR sikkeler `*` dilli, Joomla `*` makaleyi ilişkilendiremez;
  * tr-TR'ye geçmek mevcut /en/…/<TR kimliği> adreslerini 404 yapar (ölçüldü). Dil ve veri değişmez.
+ *
+ * 1.1.0 (6 Ara 2026; kullanıcı kararı "İkisi de İngilizce", pano NT-261206-042638mp) — hedef okur Türkiye dışı:
+ *  - sikke sayfalarında x-default İngilizce eşi gösterir (sikke dışı sayfalarda aynı şey dil süzgeci eklentisinin
+ *    "x-default dili" ayarıyla yapılır);
+ *  - kök adres (/) tarayıcının ilk tercihi Türkçe değilse İngilizce ana sayfaya 302 ile gider; Türkçeyse ya da ziyaretçi
+ *    daha önce dil seçtiyse (dil çerezi) Joomla'nın kendi yönlendirmesi çalışır (/tr/). /tr/ ve /en/ adresleri değişmez;
+ *  - sikke dışı sayfalarda canonical satırının ezdiği KENDİ dil hreflang satırı özel etiketle yeniden basılır.
  */
 
 defined('_JEXEC') or die;
 
+use Joomla\CMS\Application\ApplicationHelper;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Router\Route;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Component\Content\Site\Helper\RouteHelper;
 
 require_once __DIR__ . '/helper.php';
@@ -31,6 +40,57 @@ class PlgSystemNumistrseo extends CMSPlugin
 
     /** @var array|null ['canonical' => url, 'alternates' => [hreflang => url], 'xdefault' => url|null, 'switcher' => [KOD => url]] */
     private $es = null;
+
+    /** 1.1.0 — kök adres: tarayıcı Türkçe değilse İngilizce ana sayfa (bkz. dosya başlığı). */
+    public function onAfterInitialise()
+    {
+        $hedef = null;
+
+        try {
+            $hedef = $this->kokHedefi();
+        } catch (\Throwable $e) {
+            $hedef = null;   // karar verilemezse Joomla'nın kendi yönlendirmesi çalışır
+        }
+
+        if ($hedef === null) {
+            return;
+        }
+
+        // yanıt tarayıcı diline bağlı: kalıcı (301) değil geçici yönlendirme, önbelleğe alınmaz
+        $this->app->setHeader('Cache-Control', 'no-store, max-age=0', true);
+        $this->app->setHeader('Vary', 'Accept-Language', true);
+        $this->app->redirect($hedef, 302);
+    }
+
+    /** Kök adres isteğinde İngilizce ana sayfanın adresi; yönlendirme gerekmiyorsa null. */
+    private function kokHedefi()
+    {
+        if (!$this->app->isClient('site') || !in_array($this->app->getInput()->getMethod(), array('GET', 'HEAD'), true)) {
+            return null;
+        }
+
+        $uri = Uri::getInstance();
+        $kok = rtrim(Uri::base(true), '/');
+        $yol = rtrim((string) $uri->getPath(), '/');
+
+        // yalnız kök adres; "/index.php?option=…" gibi adresler ve dili belirtilmiş istekler Joomla'ya kalır
+        if ($yol !== $kok || $uri->hasVar('option') || $uri->hasVar('lang') || $uri->hasVar('Itemid') || $uri->hasVar('view')) {
+            return null;
+        }
+
+        // ziyaretçi daha önce dil seçtiyse (dil süzgecinin çerezi) o seçim geçerlidir
+        if ((string) $this->app->getInput()->cookie->getString(ApplicationHelper::getHash('language'), '') !== '') {
+            return null;
+        }
+
+        if (PlgNumistrSeoHelper::tarayiciTurkce($this->app->getInput()->server->getString('HTTP_ACCEPT_LANGUAGE', ''))) {
+            return null;   // Joomla /tr/ adresine yollar
+        }
+
+        $sorgu = (string) $uri->getQuery();
+
+        return $kok . '/en/' . ($sorgu !== '' ? '?' . $sorgu : '');
+    }
 
     public function onAfterDispatch()
     {
@@ -54,6 +114,8 @@ class PlgSystemNumistrseo extends CMSPlugin
     public function onBeforeCompileHead()
     {
         if (!$this->es) {
+            $this->kendiDil();
+
             return;
         }
 
@@ -76,6 +138,31 @@ class PlgSystemNumistrseo extends CMSPlugin
 
         if ($this->es['xdefault']) {
             $doc->addCustomTag('<link href="' . htmlspecialchars($this->es['xdefault'], ENT_QUOTES, 'UTF-8') . '" rel="alternate" hreflang="x-default">');
+        }
+    }
+
+    /** 1.1.0 — sikke dışı sayfa: canonical'ın ezdiği kendi dil hreflang satırı (bkz. dosya başlığı). */
+    private function kendiDil()
+    {
+        try {
+            if (!$this->app->isClient('site')) {
+                return;
+            }
+
+            $doc = $this->app->getDocument();
+
+            if ($doc->getType() !== 'html' || !is_array($doc->_links)) {
+                return;
+            }
+
+            $etiket = PlgNumistrSeoHelper::kendiDilEtiketi($doc->_links, (string) $this->app->getLanguage()->getTag(),
+                Uri::getInstance()->toString(array('scheme', 'host', 'port', 'path')));
+
+            if ($etiket !== null) {
+                $doc->addCustomTag($etiket);
+            }
+        } catch (\Throwable $e) {
+            // SEO etiketi yoksa sayfa yine çalışır
         }
     }
 
@@ -159,8 +246,9 @@ class PlgSystemNumistrseo extends CMSPlugin
             $out['switcher'][$esDil === 'en-GB' ? 'EN' : 'TR'] = $o;
 
             if ($karsilikli) {
-                $out['alternates'] = array('tr-TR' => $tr, 'en-GB' => $benim === 'en-GB' ? $ben : $o);
-                $out['xdefault']   = $tr;
+                $en                = $benim === 'en-GB' ? $ben : $o;
+                $out['alternates'] = array('tr-TR' => $tr, 'en-GB' => $en);
+                $out['xdefault']   = $en;   // 1.1.0: varsayılan dil İngilizce (önce TR'ydi)
             }
         }
 

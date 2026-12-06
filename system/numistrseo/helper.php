@@ -94,4 +94,88 @@ class PlgNumistrSeoHelper
             return $blok[1] . $ic . $blok[3];
         }, $html);
     }
+
+    /**
+     * 1.1.0 — Tarayıcının ilk tercihi Türkçe mi (Accept-Language). Başlık yoksa ya da çözülemezse false: kök adres
+     * İngilizceye gider (kullanıcı kararı 6 Ara 2026: hedef okur Türkiye dışı; arama motorları başlık göndermez).
+     *
+     * @param   string|null  $acceptLanguage  ör. "tr-TR,tr;q=0.9,en-US;q=0.8"
+     *
+     * @return  bool
+     */
+    public static function tarayiciTurkce($acceptLanguage)
+    {
+        if (!is_string($acceptLanguage) || trim($acceptLanguage) === '') {
+            return false;
+        }
+
+        $enIyi = null;
+        $enQ   = -1.0;
+
+        foreach (explode(',', $acceptLanguage) as $parca) {
+            $b   = explode(';', trim($parca));
+            $dil = strtolower(trim($b[0]));
+
+            if ($dil === '' || $dil === '*') {
+                continue;
+            }
+
+            $q = 1.0;
+
+            foreach (array_slice($b, 1) as $p) {
+                if (preg_match('/^\s*q\s*=\s*([0-9.]+)\s*$/i', $p, $m)) {
+                    $q = (float) $m[1];
+                }
+            }
+
+            if ($q > $enQ) {               // eşitlikte ilk yazılan kalır
+                $enQ   = $q;
+                $enIyi = $dil;
+            }
+        }
+
+        return $enIyi !== null && ($enIyi === 'tr' || strncmp($enIyi, 'tr-', 3) === 0);
+    }
+
+    /**
+     * 1.1.0 — Sikke dışı sayfalarda eksik kalan KENDİ dil hreflang etiketi. Joomla bu satırı ekler, ama aynı adresli
+     * canonical satırı onu ezer (belge, adres başına tek <link> tutar). Çevirisi olan (başka dilde hreflang taşıyan)
+     * sayfada kendi dil satırı yoksa özel etiket olarak döner; gerekmiyorsa null.
+     *
+     * @param   array   $links    Document::$_links (adres => ['relation' => …, 'attribs' => ['hreflang' => …]])
+     * @param   string  $dil      sayfanın dili (ör. en-GB)
+     * @param   string  $simdiki  canonical yoksa kullanılacak adres
+     *
+     * @return  string|null
+     */
+    public static function kendiDilEtiketi(array $links, $dil, $simdiki)
+    {
+        $canonical = null;
+        $diller    = array();
+
+        foreach ($links as $href => $l) {
+            $rel = isset($l['relation']) ? $l['relation'] : '';
+
+            if ($rel === 'canonical') {
+                $canonical = (string) $href;
+            } elseif ($rel === 'alternate' && isset($l['attribs']['hreflang'])) {
+                $diller[(string) $l['attribs']['hreflang']] = (string) $href;
+            }
+        }
+
+        if (!$diller || isset($diller[$dil]) || !preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', (string) $dil)) {
+            return null;
+        }
+
+        $url = $canonical !== null ? $canonical : (string) $simdiki;
+
+        if ($url === '') {
+            return null;
+        }
+
+        // canonical adresi belgeye kaçışlı girmiş olabilir: önce çöz, sonra bir kez kaçır
+        $url = htmlspecialchars(html_entity_decode($url, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8');
+
+        return '<link href="' . $url . '" rel="alternate" hreflang="' . $dil . '">';
+    }
 }
