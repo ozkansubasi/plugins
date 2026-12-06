@@ -1,6 +1,6 @@
 <?php
 /**
- * AI17 / ADR-014 (1.33.1) — yabancı paranın KENDİ ÜLKESİNDEKİ söylenişi.
+ * AI17 / ADR-014 (1.33.1; denetim düzeltmeleri 1.33.2) — yabancı paranın KENDİ ÜLKESİNDEKİ söylenişi.
  *
  * AI servisi `world_coin` içinde ülke + birim + değer gönderir (ör. US / dollar / 0.25). Uygulama mesajında paranın
  * adı ülkesinde kullanıldığı biçimde geçmelidir (kullanıcı kararı, 6 Ara 2026): "quarter", "loonie", "fifty pence
@@ -12,10 +12,17 @@
  *
  * Tablo sunucudadır: yeni ülke eklemek ya da bir adı düzeltmek uygulama sürümü gerektirmez.
  *
- * Kaynaklar (Wikipedia, 6 Ara 2026'da okundu):
- *   - avro ve sent sözcüklerinin dillere göre biçimleri ve çoğul kuralları — "Language and the euro" (Letonca
- *     10 centu, Litvanca 10 centų, Maltaca 20'den sonra tekil, Kıbrıs σεντ, Lüksemburgca Centimen);
- *   - Bulgar avro paralarının üzerindeki "СТОТИНКА / СТОТИНКИ" yazısı — "Bulgarian euro coins";
+ * Kaynaklar (6 Ara 2026'da okundu; denetim kaydı claudedocs/ai-dunya-paralari-kapisi-2026-12-05.md § 12):
+ *   - avro ve sent sözcüklerinin dillere göre biçimleri ve çoğul kuralları — Wikipedia "Language and the euro"
+ *     (Letonca 10 centu, Litvanca 10 centų, Maltaca 20'den sonra tekil, Kıbrıs σεντ). İkinci kaynak: her dilin kendi
+ *     Vikipedi sayfası. Üçüncü kaynak: Avrupa Merkez Bankası'nın o dildeki para sayfası
+ *     (ecb.europa.eu/euro/coins/html/index.<dil>.html).
+ *   - Lüksemburgca "Cent": lb.wikipedia "Euro" maddesine göre gündelik dilde "Cent" yerleşmiştir, "Zantimm / Centime"
+ *     seyrek duyulur. 1.33.1'deki "Centimen" ilk kaynağın özet tablosundan alınmıştı ve yanlıştı.
+ *   - Halkın kullandığı ad ile AB'nin resmî yazımı ayrıştığında halkın kullandığı seçildi: İtalyanca centesimi
+ *     (resmî: cent), Portekizce cêntimos (resmî: cent), Letonca eiro (resmî: euro), Bulgarca стотинки (resmî: цент).
+ *   - Bulgar avro paralarının üzerindeki "СТОТИНКА / СТОТИНКИ" yazısı — "Bulgarian euro coins", bg.wikipedia
+ *     "Български евромонети";
  *   - İngilizce adlar — "Coins of the United States dollar" (penny, nickel, dime, quarter, half dollar, dollar coin),
  *     "Coins of the Canadian dollar" (loonie, toonie, 50-cent piece), "Coins of the pound sterling",
  *     "Coins of the Australian dollar" ve "Coins of the New Zealand dollar" (five-cent coin, one-dollar coin).
@@ -26,6 +33,11 @@
  *
  * Çok dilli ülkelerde seçilen dil: Belçika Felemenkçe, Lüksemburg Lüksemburgca, Malta Maltaca, İrlanda İngilizce,
  * Kıbrıs Yunanca, Finlandiya Fince, Andorra Katalanca.
+ *
+ * YIL ADI DEĞİŞTİREBİLİR (1.33.2, denetim bulguları): AI servisi birimi ülkeden bağımsız okur; "50 CENTAVOS" yazısı da
+ * "cent" birimi olarak gelir. Bu yüzden avro ülkelerinde "EURO" sözcüğü okunmadan gelen "cent" için ad, yalnız paranın
+ * avro parası olduğu ya da avro öncesi parasında da aynı adın kullanıldığı biliniyorsa verilir (aşağıda CENT_*).
+ * Kanada'da "loonie" yalnız 1987'den sonraki 1 dolarlıktır.
  *
  * Yalnız bilgi amaçlıdır; orijinallik ya da değer iddiası taşımaz.
  */
@@ -56,7 +68,7 @@ class NumisTRWorldCoinNames
         'el-CY' => array('1 σεντ', '2 σεντ', '5 σεντ', '10 σεντ', '20 σεντ', '50 σεντ', '1 ευρώ', '2 ευρώ'),
         'bg'    => array('1 стотинка', '2 стотинки', '5 стотинки', '10 стотинки', '20 стотинки', '50 стотинки', '1 евро', '2 евро'),
         'mt'    => array('1 ċenteżmu', '2 ċenteżmi', '5 ċenteżmi', '10 ċenteżmi', '20 ċenteżmu', '50 ċenteżmu', '1 ewro', '2 ewro'),
-        'lb'    => array('1 Centime', '2 Centimen', '5 Centimen', '10 Centimen', '20 Centimen', '50 Centimen', '1 Euro', '2 Euro'),
+        'lb'    => array('1 Cent', '2 Cent', '5 Cent', '10 Cent', '20 Cent', '50 Cent', '1 Euro', '2 Euro'),
         'en'    => array('one-cent coin', 'two-cent coin', 'five-cent coin', 'ten-cent coin', 'twenty-cent coin', 'fifty-cent coin', 'one-euro coin', 'two-euro coin'),
     );
 
@@ -67,6 +79,24 @@ class NumisTRWorldCoinNames
         'LV' => 'lv', 'LT' => 'lt', 'SI' => 'sl', 'SK' => 'sk', 'HR' => 'hr', 'GR' => 'el', 'CY' => 'el-CY', 'BG' => 'bg',
         'MT' => 'mt',
     );
+
+    /** İlk avro paralarının üzerindeki yıl (Belçika, Finlandiya, Fransa, Hollanda, İspanya 1999'dan başlar). */
+    private const EURO_FIRST_YEAR = 1999;
+
+    /**
+     * "EURO" sözcüğü okunmadan gelen "cent" birimi (birim adı ülkeden bağımsız okunur) için üç durum:
+     *
+     * CENT_SAME_NAME   avro öncesi parasında da AYNI ad kullanılan ülkeler (centimes, céntimos, cent, centų, ċenteżmu,
+     *                  σεντ, centesimi, cèntims) → yıl ne olursa olsun ad verilir.
+     * CENT_NEEDS_YEAR  "cent" okuması başka adlı bir paradan gelebilen ülkeler → ad yalnız yıl 1999 ve sonrasıysa verilir:
+     *                  Portekiz (avro öncesi "centavos"), Belçika ("centimes / centiemen"), Lüksemburg ("centimes"),
+     *                  İtalya (1946'dan sonra centesimi basılmadı; AI kuralı "REPUBLICA …" yazan başka ülke paralarını
+     *                  İtalya sayabiliyor → "50 CENTAVOS" yazılı para "50 centesimi" olurdu).
+     * ötekiler         avro öncesinde "cent…" yazılı parası olmayan ülkeler → yıl bilinmiyorsa ad verilir,
+     *                  yıl 1999'dan önceyse verilmez (okuma tutarsız).
+     */
+    private const CENT_SAME_NAME  = array('FR', 'MC', 'ES', 'NL', 'LT', 'MT', 'CY', 'VA', 'SM', 'AD');
+    private const CENT_NEEDS_YEAR = array('IT', 'PT', 'BE', 'LU');
 
     /** İngilizce konuşulan ülkeler: "birim:değer" → halkın kullandığı ad (başına "a" gelebilen ad öbeği). */
     private const PRE_DECIMAL = array(
@@ -103,6 +133,15 @@ class NumisTRWorldCoinNames
         ),
     );
 
+    /**
+     * Adın yalnız belli bir yıldan sonraki para için kullanıldığı durumlar: ülke → "birim:değer" → [ilk yıl, önceki ad].
+     * "Loonie" 1987'de çıkan, üzerinde dalgıç kuşu olan 1 dolarlıktır; 1935–1986 arasındaki 1 dolarlıklara bu ad
+     * verilmez. Yıl okunamadıysa tablodaki ad kullanılır.
+     */
+    private const NAME_SINCE = array(
+        'CA' => array('dollar:1' => array(1987, 'dollar coin')),
+    );
+
     /** Avro öncesi birimler: ülke → birim → [tekil, çoğul, dil]. */
     private const LEGACY = array(
         'FR' => array('centime' => array('centime', 'centimes', 'fr'), 'franc' => array('franc', 'francs', 'fr')),
@@ -137,15 +176,34 @@ class NumisTRWorldCoinNames
     }
 
     /**
+     * Paranın üzerindeki yıl: 1000–2100 arası tam sayı; değilse null (yıl bilinmiyor sayılır).
+     *
+     * @param   mixed  $value
+     *
+     * @return  int|null
+     */
+    public static function year($value)
+    {
+        if (!is_int($value) && !(is_string($value) && ctype_digit($value)) && !(is_float($value) && $value == floor($value))) {
+            return null;
+        }
+
+        $y = (int) $value;
+
+        return ($y >= 1000 && $y <= 2100) ? $y : null;
+    }
+
+    /**
      * Paranın ülkesindeki adı.
      *
      * @param   mixed  $country       ISO 3166-1 alpha-2 (büyük / küçük harf fark etmez)
      * @param   mixed  $unit          AI servisinin birim adı (cent, dollar, euro, euro_cent, pence, pound, …)
      * @param   mixed  $denomination  sayı
+     * @param   mixed  $year          paranın üzerindeki yıl (biliniyorsa; adı değiştirebilir ya da engelleyebilir)
      *
      * @return  array|null  ['name' => string, 'lang' => string] ya da null (üçünden biri eksik / tabloda yok)
      */
-    public static function localName($country, $unit, $denomination)
+    public static function localName($country, $unit, $denomination, $year = null)
     {
         if (!is_string($country) || !is_string($unit) || $country === '' || $unit === '') {
             return null;
@@ -158,13 +216,21 @@ class NumisTRWorldCoinNames
             return null;
         }
 
+        $y = self::year($year);
+
         // 1) İngilizce konuşulan ülkeler
         if (isset(self::ENGLISH[$country])) {
             $key   = $unit . ':' . $n;
             $table = self::ENGLISH[$country];
 
             if (isset($table[$key])) {
-                return array('name' => $table[$key], 'lang' => 'en');
+                $name = $table[$key];
+
+                if ($y !== null && isset(self::NAME_SINCE[$country][$key]) && $y < self::NAME_SINCE[$country][$key][0]) {
+                    $name = self::NAME_SINCE[$country][$key][1];
+                }
+
+                return array('name' => $name, 'lang' => 'en');
             }
 
             // ondalık sistem öncesi adlar (Kanada hariç: 1858'den beri ondalık)
@@ -177,6 +243,17 @@ class NumisTRWorldCoinNames
 
         // 2) Avro
         if (isset(self::EURO_COUNTRY[$country]) && in_array($unit, array('euro', 'euro_cent', 'cent'), true)) {
+            // "EURO" sözcüğü okunmadan gelen "cent": avro parası mı, avro öncesi bir para mı? (CENT_* açıklaması)
+            if ($unit === 'cent' && !in_array($country, self::CENT_SAME_NAME, true)) {
+                if ($y !== null && $y < self::EURO_FIRST_YEAR) {
+                    return null;
+                }
+
+                if ($y === null && in_array($country, self::CENT_NEEDS_YEAR, true)) {
+                    return null;
+                }
+            }
+
             $slot  = ($unit === 'euro' ? 'e' : 'c') . $n;
             $index = array_search($slot, self::EURO_ORDER, true);
 
@@ -251,7 +328,8 @@ class NumisTRWorldCoinNames
         $found = self::localName(
             isset($coin['country']) ? $coin['country'] : null,
             isset($coin['unit']) ? $coin['unit'] : null,
-            isset($coin['denomination']) ? $coin['denomination'] : null
+            isset($coin['denomination']) ? $coin['denomination'] : null,
+            isset($coin['year']) ? $coin['year'] : null
         );
 
         $coin['local_name'] = $found ? $found['name'] : null;

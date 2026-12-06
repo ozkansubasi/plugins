@@ -1,6 +1,7 @@
 <?php
 /**
  * 1.33.1 (AI17 / ADR-014) — yabancı paranın KENDİ ÜLKESİNDEKİ adı (local_name / local_lang).
+ * 1.33.2 — denetim düzeltmeleri: Lüksemburgca "Cent"; avro öncesi paraya avro adı verilmez; "loonie" 1987'den sonra.
  *
  * Kullanıcı kararı (6 Ara 2026): "tüm ülkeler için metal paraların söyleniş biçimi kendi ülkelerinde kullanıldığı
  * biçimde olmalı". Tablo sunucuda: ülke + birim + değer → ad. Üçünden biri eksikse ya da tabloda yoksa ad verilmez
@@ -12,8 +13,8 @@ require_once $root . '/helpers/AiServiceHelper.php';
 require_once $root . '/helpers/QuotaHelper.php';
 
 $N  = 'NumisTRWorldCoinNames';
-$ad = static function ($ulke, $birim, $deger) use ($N) {
-    $r = $N::localName($ulke, $birim, $deger);
+$ad = static function ($ulke, $birim, $deger, $yil = null) use ($N) {
+    $r = $N::localName($ulke, $birim, $deger, $yil);
 
     return $r === null ? null : $r['name'] . ' [' . $r['lang'] . ']';
 };
@@ -75,11 +76,38 @@ check('Slovence, Slovakça, Hırvatça çoğul biçimleri',
     && $ad('HR', 'euro_cent', 2) === '2 centa [hr]' && $ad('HR', 'euro_cent', 10) === '10 centi [hr]' && $ad('HR', 'euro', 2) === '2 eura [hr]');
 check('Maltaca (2–10 çoğul, 20\'den sonra tekil) ve Lüksemburgca',
     $ad('MT', 'euro_cent', 5) === '5 ċenteżmi [mt]' && $ad('MT', 'euro_cent', 20) === '20 ċenteżmu [mt]' && $ad('MT', 'euro', 2) === '2 ewro [mt]'
-    && $ad('LU', 'euro_cent', 50) === '50 Centimen [lb]' && $ad('LU', 'euro', 2) === '2 Euro [lb]');
+    && $ad('LU', 'euro_cent', 1) === '1 Cent [lb]' && $ad('LU', 'euro_cent', 50) === '50 Cent [lb]' && $ad('LU', 'euro', 2) === '2 Euro [lb]');
 check('İrlanda: İngilizce, ad öbeği olarak', $ad('IE', 'euro_cent', 1) === 'one-cent coin [en]'
     && $ad('IE', 'euro_cent', 50) === 'fifty-cent coin [en]' && $ad('IE', 'euro', 2) === 'two-euro coin [en]');
 check('avro ülkesinde yalnız "cent" okunduysa (EURO sözcüğü okunmadı) yine ülkenin dilinde',
-    $ad('IT', 'cent', 50) === '50 centesimi [it]' && $ad('DE', 'cent', 10) === '10 Cent [de]');
+    $ad('DE', 'cent', 10) === '10 Cent [de]' && $ad('IE', 'cent', 10) === 'ten-cent coin [en]' && $ad('IT', 'cent', 50, 2002) === '50 centesimi [it]'
+    && $ad('PT', 'cent', 50, 2002) === '50 cêntimos [pt]' && $ad('BE', 'cent', 50, 1999) === '50 cent [nl]' && $ad('LU', 'cent', 10, 2004) === '10 Cent [lb]');
+
+// ----------------------------------------------------------------- 1.33.2: avro öncesi paraya avro adı verilmez ---
+// AI servisi birimi ülkeden bağımsız okur: "50 CENTAVOS" (Portekiz, 1973) da "cent" olarak gelir.
+check('Portekiz centavos, Belçika centimes / centiemen, Lüksemburg centimes: 1999 öncesi "cent" → ad yok',
+    $ad('PT', 'cent', 50, 1973) === null && $ad('BE', 'cent', 50, 1980) === null && $ad('LU', 'cent', 10, 1970) === null);
+check('aynı ülkelerde yıl okunamadıysa "cent" ayırt edilemez → ad yok; "euro_cent" her zaman adlanır',
+    $ad('PT', 'cent', 50) === null && $ad('BE', 'cent', 50) === null && $ad('LU', 'cent', 10) === null
+    && $ad('PT', 'euro_cent', 50) === '50 cêntimos [pt]' && $ad('BE', 'euro_cent', 50) === '50 cent [nl]' && $ad('PT', 'euro', 1) === '1 euro [pt]');
+check('İtalya: "cent" yalnız 1999 ve sonrasında adlanır (başka ülkenin "REPUBLICA … CENTAVOS" parası İtalya sayılabiliyor)',
+    $ad('IT', 'cent', 50, 1973) === null && $ad('IT', 'cent', 50) === null && $ad('IT', 'cent', 50, 1999) === '50 centesimi [it]'
+    && $ad('IT', 'euro_cent', 50) === '50 centesimi [it]' && $ad('IT', 'euro_cent', 50, 1973) === '50 centesimi [it]');
+check('avro öncesinde de aynı adı kullanan ülkeler: yıl ne olursa olsun adlanır',
+    $ad('FR', 'cent', 10, 1967) === '10 centimes [fr]' && $ad('MC', 'cent', 20, 1950) === '20 centimes [fr]' && $ad('ES', 'cent', 50, 1966) === '50 céntimos [es]'
+    && $ad('NL', 'cent', 10, 1980) === '10 cent [nl]' && $ad('LT', 'cent', 50, 1997) === '50 centų [lt]' && $ad('MT', 'cent', 10, 1986) === '10 ċenteżmi [mt]'
+    && $ad('CY', 'cent', 20, 1990) === '20 σεντ [el]' && $ad('VA', 'cent', 10, 1930) === '10 centesimi [it]' && $ad('FR', 'cent', 10) === '10 centimes [fr]');
+check('avro öncesinde "cent" parası olmayan ülke: yıl 1999\'dan önceyse okuma tutarsız → ad yok',
+    $ad('DE', 'cent', 10, 1950) === null && $ad('AT', 'cent', 5, 1998) === null && $ad('DE', 'cent', 10, 2002) === '10 Cent [de]'
+    && $ad('EE', 'cent', 5, 2011) === '5 senti [et]' && $ad('SK', 'cent', 2) === '2 centy [sk]');
+check('Kanada: "loonie" 1987\'den sonraki 1 dolarlıktır; önceki yıllarda "dollar coin"; yıl yoksa "loonie"',
+    $ad('CA', 'dollar', 1, 1965) === 'dollar coin [en]' && $ad('CA', 'dollar', 1, 1986) === 'dollar coin [en]' && $ad('CA', 'dollar', 1, 1987) === 'loonie [en]'
+    && $ad('CA', 'dollar', 1, 2012) === 'loonie [en]' && $ad('CA', 'dollar', 1) === 'loonie [en]' && $ad('CA', 'dollar', 2, 1990) === 'toonie [en]'
+    && $ad('US', 'dollar', 1, 1921) === 'dollar coin [en]');
+check('yıl biçimi: tam sayı, sayı dizgisi, tam sayı değerli ondalık; bozuk yıl "bilinmiyor" sayılır',
+    $N::year(1965) === 1965 && $N::year('1965') === 1965 && $N::year(1965.0) === 1965 && $N::year('abc') === null && $N::year(null) === null
+    && $N::year(12) === null && $N::year(19655) === null && $N::year([1965]) === null && $N::year(1965.5) === null
+    && $ad('CA', 'dollar', 1, '1965') === 'dollar coin [en]' && $ad('CA', 'dollar', 1, 'abc') === 'loonie [en]' && $ad('PT', 'cent', 50, 'abc') === null);
 check('avroda olmayan değer (25 sent, 5 avro) → ad yok', $ad('NL', 'cent', 25) === null && $ad('DE', 'euro', 5) === null && $ad('FR', 'euro_cent', 3) === null);
 
 // ----------------------------------------------------------------- avro öncesi ---
@@ -173,6 +201,12 @@ check('enrich: ad bulunamazsa iki alan da null (anahtarlar yine var)',
     array_key_exists('local_name', $e2) && $e2['local_name'] === null && array_key_exists('local_lang', $e2) && $e2['local_lang'] === null);
 $e3 = $N::enrich(['level' => 'possible', 'country' => null, 'family' => null, 'unit' => null, 'denomination' => null, 'year' => 2002]);
 check('enrich: olası düzeyde ad yok, düzey değişmez', $e3['local_name'] === null && $e3['level'] === 'possible');
+$e4 = $N::enrich(['level' => 'named', 'country' => 'CA', 'family' => null, 'unit' => 'dollar', 'denomination' => 1, 'year' => 1965]);
+$e5 = $N::enrich(['level' => 'named', 'country' => 'PT', 'family' => null, 'unit' => 'cent', 'denomination' => 50, 'year' => 1973]);
+$e6 = $N::enrich(['level' => 'named', 'country' => 'PT', 'family' => 'euro', 'unit' => 'cent', 'denomination' => 50, 'year' => 2002]);
+check('enrich: yıl ada yansır (1965 Kanada doları "dollar coin"; 1973 Portekiz "cent" adsız; 2002 Portekiz "50 cêntimos")',
+    $e4['local_name'] === 'dollar coin' && $e4['year'] === 1965 && $e5['local_name'] === null && $e5['local_lang'] === null
+    && $e5['unit'] === 'cent' && $e5['denomination'] === 50 && $e6['local_name'] === '50 cêntimos' && $e6['local_lang'] === 'pt');
 
 $h  = new AiServiceHelper();
 $r  = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog', 'world_coin' => $coin]);
