@@ -12,6 +12,11 @@ defined('_JEXEC') or die;
 use Joomla\CMS\Http\HttpFactory;
 use Joomla\CMS\Log\Log;
 
+// 1.33.1 (AI17 / ADR-014): yabancı paranın ülkesindeki adı. Dosya yoksa (dağıtım sırası) world_coin olduğu gibi geçer.
+if (!class_exists('NumisTRWorldCoinNames') && file_exists(__DIR__ . '/WorldCoinNames.php')) {
+    require_once __DIR__ . '/WorldCoinNames.php';
+}
+
 /**
  * Helper class for AI Service communication
  *
@@ -263,8 +268,12 @@ class AiServiceHelper
             // family, unit, denomination, year} (okunamayan alan null). named: ülke ya da para ailesi yazıdan
             // okundu, yanıt adaysız "katalog dışı"dır; possible: yalnız yalın yıl okundu, yanıtın gerisi değişmez.
             // Servis ne gönderdiyse aynen; alan yoksa ya da bozuksa null
+            // 1.33.1: paranın KENDİ ÜLKESİNDEKİ adı da eklenir (local_name / local_lang; "quarter", "50 centesimi"…)
             'world_coin' => isset($aiResults['world_coin']) && is_array($aiResults['world_coin'])
-                ? $aiResults['world_coin'] : null,
+                ? (class_exists('NumisTRWorldCoinNames')
+                    ? NumisTRWorldCoinNames::enrich($aiResults['world_coin'])
+                    : $aiResults['world_coin'])
+                : null,
             // Roma başvuru (1.31.4, 2026-12-03): sikke katalogda yokken katalog dışındaki en yakın tipler
             // (Roma darphanesi RIC tipleri, kaynak OCRE). Katalog kaydı değildir, görsel taşımaz; servis ne
             // gönderdiyse aynen (yalnız dizi olan satırlar); alan yoksa ya da bozuksa boş liste

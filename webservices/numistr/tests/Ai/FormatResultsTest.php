@@ -63,15 +63,19 @@ check('bozuk modern_coin -> null', $r9['modern_coin'] === null);
 $dunya = ['level' => 'named', 'country' => 'US', 'family' => null, 'unit' => 'dollar', 'denomination' => 0.25, 'year' => 1998];
 $r10 = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'out_of_catalog',
     'near_matches' => [], 'identification' => null, 'modern_coin' => null, 'world_coin' => $dunya]);
-check('world_coin (adlı) aynen geçer; neden katalog dışı, modern_coin boş',
-    $r10['world_coin'] === $dunya && $r10['no_match_reason'] === 'out_of_catalog' && $r10['modern_coin'] === null);
+// 1.33.1: servis alanları aynen geçer, yanına paranın ülkesindeki ad eklenir (ayrıntı: WorldCoinNamesTest)
+$ek = ['local_name' => 1, 'local_lang' => 1];
+check('world_coin (adlı): servis alanları aynen geçer; neden katalog dışı, modern_coin boş; yerel ad eklenir',
+    array_diff_key($r10['world_coin'], $ek) === $dunya && $r10['world_coin']['local_name'] === 'quarter'
+    && $r10['no_match_reason'] === 'out_of_catalog' && $r10['modern_coin'] === null);
 check('world_coin (adlı): aday, yakın aday, kart boş geçer',
     $r10['matches'] === [] && $r10['near_matches'] === [] && $r10['identification'] === null && $r10['reference_matches'] === []);
 $olasi = ['level' => 'possible', 'country' => null, 'family' => null, 'unit' => null, 'denomination' => null, 'year' => 2002];
 $r11 = $h->formatResults(['matches' => [], 'no_match' => true, 'no_match_reason' => 'below_confidence',
     'identification' => ['level' => 'ruler'], 'world_coin' => $olasi]);
-check('world_coin (olası): yanıtın gerisi değişmeden geçer',
-    $r11['world_coin'] === $olasi && $r11['no_match_reason'] === 'below_confidence' && $r11['identification'] === ['level' => 'ruler']);
+check('world_coin (olası): yanıtın gerisi değişmeden geçer; yerel ad yok',
+    array_diff_key($r11['world_coin'], $ek) === $olasi && $r11['world_coin']['local_name'] === null
+    && $r11['no_match_reason'] === 'below_confidence' && $r11['identification'] === ['level' => 'ruler']);
 check('eski servis: world_coin=null', $r3['world_coin'] === null && $r7['world_coin'] === null);
 $r12 = $h->formatResults(['matches' => [], 'world_coin' => 'bozuk']);
 check('bozuk world_coin -> null', $r12['world_coin'] === null);
