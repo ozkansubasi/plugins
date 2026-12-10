@@ -15,6 +15,7 @@ use Joomla\CMS\Factory;
  * AI dizini eşitlemesi (AI9) — yönetici ucu
  *
  *   GET /v1/admin/ai/catalog    katalog dökümü (salt okunur; biçim: NumisTRAiCatalog)
+ *   GET /v1/admin/ai/hierarchy  kimlik kartı alanları dökümü (salt okunur; 1.34.0)
  *
  * Kimlik doğrulama: Joomla oturumu/Bearer DEĞİL; config/secrets.php 'ai_sync_secret'
  * ile HMAC-SHA256. Başlıklar: X-Numistr-Ts (unix sn), X-Numistr-Sig (hex).
@@ -53,6 +54,12 @@ class AiSyncController
         }
 
         try {
+            if ($action === 'hierarchy') {
+                $dump = NumisTRAiCatalog::hierarchyDump(Factory::getDbo());
+                $response->sendJson(['data' => $dump, 'meta' => ['makale' => count($dump['makaleler'])]], true);
+                return;
+            }
+
             $dump = NumisTRAiCatalog::dump(Factory::getDbo());
             $response->sendJson(['data' => $dump, 'meta' => [
                 'gorsel' => count($dump['gorseller']), 'makale' => count($dump['makaleler']), 'erisilemez' => count($dump['erisilemez']),

@@ -44,3 +44,19 @@ check('görsel satırı sayısal dizi', $d['gorseller'][0] === ['7', '3404', 'on
 check('makale satırı 8 alan', count($d['makaleler'][0]) === 8 && $d['makaleler'][0][7] === 'karya');
 check('erişilemez tamsayı', $d['erisilemez'] === [12, 13]);
 check('JSON gidiş-dönüş Türkçe korunur', json_decode(json_encode($d, JSON_UNESCAPED_UNICODE), true)['makaleler'][0][1] === 'Başlık');
+
+// ------------------------------------------------------- hiyerarşi (1.34.0) ---
+// Biçim scripts/sunucu/tek_seferlik/hiyerarsi_dokum.php ile aynı olmalı (hukumdar_tablosu.py girdisi).
+$h = NumisTRAiCatalog::hierarchyShape(
+    [['id' => '38031', 'title' => 'Sestos, Lysimachus'], [38806, 'Hadrianopolis']],
+    [38031 => [2 => 'Lysimachus', 4 => 'sestus', 6 => 'AE', 25 => '-305', 26 => '-281', 30 => 'Head of Athena right'],
+     38806 => [4 => 'hadrianopolis_thrace']],
+    '2026-12-10T12:00:00Z'
+);
+check('hiyerarşi alanları betikle aynı sıra', $h['alanlar'] === ['id', 'title', 'authority', 'mint', 'denomination', 'start_date', 'end_date', 'obv_en']);
+check('hiyerarşi satırı 8 alan, id tamsayı', $h['makaleler'][0] === [38031, 'Sestos, Lysimachus', 'Lysimachus', 'sestus', 'AE', '-305', '-281', 'Head of Athena right']);
+check('eksik alan null', $h['makaleler'][1] === [38806, 'Hadrianopolis', null, 'hadrianopolis_thrace', null, null, null, null]);
+check('hiyerarşi üst anahtarlar', array_keys($h) === ['olusturma', 'kaynak', 'alanlar', 'makaleler']);
+check('alan kimlikleri hiyerarsi_dokum.php ile aynı', NumisTRAiCatalog::HIER_FIELDS === ['authority' => 2, 'mint' => 4, 'denomination' => 6, 'start_date' => 25, 'end_date' => 26, 'obv_en' => 30]);
+check('katalog imzası hiyerarşi ucunu açmaz', !NumisTRAiCatalog::verify('GET', 'hierarchy', $now, '', $sig, $secret, 300, $now));
+check('hiyerarşi imzası kabul', NumisTRAiCatalog::verify('GET', 'hierarchy', $now, '', NumisTRAiCatalog::sign('GET', 'hierarchy', $now, '', $secret), $secret, 300, $now));

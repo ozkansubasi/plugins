@@ -427,9 +427,9 @@ class PlgWebservicesNumistr extends CMSPlugin
             return;
         }
 
-        // ===================== AI SYNC: /v1/admin/ai/catalog ===============
+        // ===================== AI SYNC: /v1/admin/ai/catalog | hierarchy ===
         // HMAC imzali (secrets.php ai_sync_secret; galeri sirrindan AYRI); sir yoksa 503.
-        if (preg_match('~(?:/api)?(?:/index\.php)?/v1/admin/ai/(catalog)(?:[/?#;]|$)~', $uri, $m)) {
+        if (preg_match('~(?:/api)?(?:/index\.php)?/v1/admin/ai/(catalog|hierarchy)(?:[/?#;]|$)~', $uri, $m)) {
             $this->dbg('ai-sync-' . $m[1], $uri);
 
             if (!class_exists('AiSyncController')) {
