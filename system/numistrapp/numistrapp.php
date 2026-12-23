@@ -62,6 +62,11 @@
  * Korumalar: yalnız aynı siteden gelen POST; günde en çok ACILIS_BILESIM_TAVAN ayrı (kaynak, ortam, kampanya), fazlası `diger`
  * kaynağına; günde en çok ACILIS_GUN_TAVAN açılış. Hata sayfayı asla bozmaz. Ayar `acilis_say` (0 = kapalı).
  * Deneme satırları `utm_source = deneme` ile ayrılır (rapor varsayılan olarak göstermez).
+ *
+ * 1.5.0 (Prime NT-261216-012428qe, 23 Ara 2026): açılış sayacı `utm_content` değerini de saklar (paylaşımlarda video kimliği).
+ * Kural sıkıdır: yalnız [a-z0-9-], en çok ACILIS_ICERIK_UZUNLUK karakter; uymayan değer düzeltilmez, `diger` yazılır; yoksa boş.
+ * Tek başına utm_content sayım başlatmaz. Kaynak / ortam / kampanya tavanı (ACILIS_BILESIM_TAVAN) içerikten etkilenmez; içerikli
+ * bileşimlerin ayrı tavanı ACILIS_ICERIK_TAVAN'dır: dolunca yalnız içerik `diger` olur, kaynak ve kampanya korunur.
  */
 
 defined('_JEXEC') or die;
@@ -98,6 +103,9 @@ class PlgSystemNumistrapp extends CMSPlugin
     public const ACILIS_DIGER         = 'diger';
     /** Alan uzunlukları: utm_source, utm_medium, utm_campaign. */
     public const ACILIS_UZUNLUK       = ['s' => 30, 'm' => 30, 'c' => 40];
+    /** utm_content (1.5.0): en çok uzunluk; günde en çok ayrı (kaynak, ortam, kampanya, içerik) bileşimi. */
+    public const ACILIS_ICERIK_UZUNLUK = 64;
+    public const ACILIS_ICERIK_TAVAN   = 1000;
     public const ACILIS_TURLER        = ['ana', 'yerlesim', 'sikke', 'blog', 'app', 'diger'];
     /** Bölümlerin kök kategorileri; site haritası üreticisiyle aynı (NumisTR scripts/sunucu/site_haritasi.php KOK_BOLUM). */
     public const ACILIS_KOK           = [16 => 'sikke', 47 => 'sikke', 70 => 'yerlesim', 71 => 'yerlesim', 8 => 'blog', 106 => 'blog'];
@@ -190,7 +198,7 @@ class PlgSystemNumistrapp extends CMSPlugin
 
                 if ($girdi !== null) {
                     $db = Factory::getContainer()->get(DatabaseInterface::class);
-                    self::acilisYaz($db, self::ACILIS_TABLO, self::sayGun(), $girdi['s'], $girdi['m'], $girdi['c'], $dil, self::sayfaTuru($db, $dil, $girdi['p']));
+                    self::acilisYaz($db, self::ACILIS_TABLO, self::sayGun(), $girdi['s'], $girdi['m'], $girdi['c'], $dil, self::sayfaTuru($db, $dil, $girdi['p']), $girdi['n']);
                 }
             }
         } catch (\Throwable $e) {
@@ -252,7 +260,19 @@ class PlgSystemNumistrapp extends CMSPlugin
     }
 
     /**
-     * Açılış bildirimini doğrular. → ['s' => kaynak, 'm' => ortam, 'c' => kampanya, 'p' => sayfa yolu] ya da null (sayılmaz).
+     * utm_content: olduğu gibi kabul edilir ya da ACILIS_DIGER olur (kırpma, küçültme yok: yanlış video kimliği üretmesin). Yoksa ''.
+     */
+    public static function utmIcerik($deger)
+    {
+        if ($deger === null || $deger === '') {
+            return '';
+        }
+
+        return is_string($deger) && preg_match('~^[a-z0-9-]{1,' . self::ACILIS_ICERIK_UZUNLUK . '}$~D', $deger) === 1 ? $deger : self::ACILIS_DIGER;
+    }
+
+    /**
+     * Açılış bildirimini doğrular. → ['s' => kaynak, 'm' => ortam, 'c' => kampanya, 'n' => içerik, 'p' => sayfa yolu] ya da null (sayılmaz).
      * Üç UTM alanından en az biri dolu olmalı. Tarayıcı adı yalnız bot ayıklaması için okunur, saklanmaz.
      */
     public static function acilisIstek(array $server, array $post, $host)
@@ -273,7 +293,7 @@ class PlgSystemNumistrapp extends CMSPlugin
 
         $p = $post['p'] ?? null;
 
-        return ['s' => $s, 'm' => $m, 'c' => $c, 'p' => is_string($p) ? substr($p, 0, 300) : ''];
+        return ['s' => $s, 'm' => $m, 'c' => $c, 'n' => self::utmIcerik($post['n'] ?? null), 'p' => is_string($p) ? substr($p, 0, 300) : ''];
     }
 
     /**
@@ -358,9 +378,10 @@ class PlgSystemNumistrapp extends CMSPlugin
 
     /**
      * Günlük açılış sayacını bir artırır. → 'sayildi' | 'tavan' (günlük toplam tavanı doldu, sayılmadı).
-     * Günün ayrı (kaynak, ortam, kampanya) bileşimi tavandaysa yeni bileşim ACILIS_DIGER kaynağına (ortam ve kampanya boş) yazılır.
+     * Günün ayrı (kaynak, ortam, kampanya) bileşimi tavandaysa yeni bileşim ACILIS_DIGER kaynağına (ortam, kampanya ve içerik boş) yazılır.
+     * İçerikli bileşim ACILIS_ICERIK_TAVAN'daysa yeni içerik ACILIS_DIGER olur; kaynak, ortam ve kampanya korunur.
      */
-    public static function acilisYaz($db, $tablo, $gun, $kaynak, $ortam, $kampanya, $dil, $tur)
+    public static function acilisYaz($db, $tablo, $gun, $kaynak, $ortam, $kampanya, $dil, $tur, $icerik = '')
     {
         $tur = in_array($tur, self::ACILIS_TURLER, true) ? $tur : 'diger';
         $dil = $dil === 'tr' ? 'tr' : 'en';
@@ -372,9 +393,11 @@ class PlgSystemNumistrapp extends CMSPlugin
             . ' AND ' . $q('utm_campaign') . ' = ' . $db->quote($kampanya);
         $db->setQuery(
             'SELECT COALESCE(SUM(' . $q('adet') . '), 0), COUNT(DISTINCT ' . $q('utm_source') . ', ' . $q('utm_medium') . ', ' . $q('utm_campaign') . '), '
-            . 'COALESCE(SUM(' . $ayni . '), 0) FROM ' . $t . ' WHERE ' . $q('gun') . ' = ' . $db->quote($gun)
+            . 'COALESCE(SUM(' . $ayni . '), 0), '
+            . 'COUNT(DISTINCT ' . $q('utm_source') . ', ' . $q('utm_medium') . ', ' . $q('utm_campaign') . ', ' . $q('utm_content') . '), '
+            . 'COALESCE(SUM(' . $ayni . ' AND ' . $q('utm_content') . ' = ' . $db->quote($icerik) . '), 0) FROM ' . $t . ' WHERE ' . $q('gun') . ' = ' . $db->quote($gun)
         );
-        $satir = array_map('intval', array_values((array) $db->loadRow()) + [0, 0, 0]);
+        $satir = array_map('intval', array_values((array) $db->loadRow()) + [0, 0, 0, 0, 0]);
 
         if ($satir[0] >= self::ACILIS_GUN_TAVAN) {
             return 'tavan';
@@ -384,12 +407,15 @@ class PlgSystemNumistrapp extends CMSPlugin
             $kaynak   = self::ACILIS_DIGER;
             $ortam    = '';
             $kampanya = '';
+            $icerik   = '';
+        } elseif ($icerik !== '' && $satir[4] === 0 && $satir[3] >= self::ACILIS_ICERIK_TAVAN) {
+            $icerik = self::ACILIS_DIGER;
         }
 
         $db->setQuery(
             'INSERT INTO ' . $t . ' (' . $q('gun') . ', ' . $q('utm_source') . ', ' . $q('utm_medium') . ', ' . $q('utm_campaign') . ', '
-            . $q('dil') . ', ' . $q('sayfa_turu') . ', ' . $q('adet') . ') VALUES (' . $db->quote($gun) . ', ' . $db->quote($kaynak) . ', '
-            . $db->quote($ortam) . ', ' . $db->quote($kampanya) . ', ' . $db->quote($dil) . ', ' . $db->quote($tur) . ', 1)'
+            . $q('utm_content') . ', ' . $q('dil') . ', ' . $q('sayfa_turu') . ', ' . $q('adet') . ') VALUES (' . $db->quote($gun) . ', ' . $db->quote($kaynak) . ', '
+            . $db->quote($ortam) . ', ' . $db->quote($kampanya) . ', ' . $db->quote($icerik) . ', ' . $db->quote($dil) . ', ' . $db->quote($tur) . ', 1)'
             . ' ON DUPLICATE KEY UPDATE ' . $q('adet') . ' = ' . $q('adet') . ' + 1'
         );
         $db->execute();
@@ -399,7 +425,7 @@ class PlgSystemNumistrapp extends CMSPlugin
 
     /**
      * Sayfaya eklenen açılış betiği (etiketsiz). Adreste utm_source / utm_medium / utm_campaign yoksa hiçbir şey yapmaz.
-     * Gönderilen: s, m, c (ham UTM değerleri; sunucu temizler) ve p (sayfa yolu). Çerez, depolama ya da kimlik kullanmaz.
+     * Gönderilen: s, m, c, n (ham UTM değerleri, n = utm_content; sunucu temizler) ve p (sayfa yolu). Çerez, depolama ya da kimlik kullanmaz.
      * Sayılmayanlar: otomasyonla sürülen tarayıcı, sayfa yenileme, geri / ileri gezinme; ön işlemede (prerender) görünene dek bekler.
      */
     public static function acilisBetik()
@@ -413,6 +439,7 @@ class PlgSystemNumistrapp extends CMSPlugin
             . 'var p=new URLSearchParams(q),s=p.get("utm_source")||"",m=p.get("utm_medium")||"",c=p.get("utm_campaign")||"";'
             . 'if(!s&&!m&&!c)return;'
             . 'var b=new URLSearchParams();b.append("s",s.slice(0,120));b.append("m",m.slice(0,120));b.append("c",c.slice(0,120));'
+            . 'b.append("n",(p.get("utm_content")||"").slice(0,120));'
             . 'b.append("p",(w.location.pathname||"").slice(0,300));'
             . 'var u="/"+(/^tr/i.test(d.documentElement.lang||"")?"tr":"en")+"/app/acilis";'
             . 'if(n.sendBeacon){n.sendBeacon(u,b);}else{w.fetch(u,{method:"POST",body:b,keepalive:true,credentials:"omit"});}'

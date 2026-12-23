@@ -53,7 +53,9 @@ const UTM = '?utm_source=deneme&utm_medium=paid_social&utm_campaign=sayac-test';
 // --- sayılan geliş ---
 let r = calistir({ sorgu: UTM, yol: '/en/' });
 check('UTM\'li geliş: tek bildirim, İngilizce uç', r.olay.length === 1 && r.olay[0][0] === 'beacon' && r.olay[0][1] === '/en/app/acilis' && !r.hata);
-check('gövde: s, m, c, p', JSON.stringify(govde(r.olay[0])) === JSON.stringify({ s: 'deneme', m: 'paid_social', c: 'sayac-test', p: '/en/' }));
+check('gövde: s, m, c, n, p', JSON.stringify(govde(r.olay[0])) === JSON.stringify({ s: 'deneme', m: 'paid_social', c: 'sayac-test', n: '', p: '/en/' }));
+r = calistir({ sorgu: UTM + '&utm_content=klip-deneme', yol: '/tr/app', dil: 'tr' });
+check('utm_content gönderilir', r.olay.length === 1 && govde(r.olay[0]).n === 'klip-deneme' && govde(r.olay[0]).c === 'sayac-test');
 r = calistir({ sorgu: UTM, yol: '/tr/antik-yerlesimler', dil: 'tr-tr' });
 check('Türkçe sayfa: Türkçe uç', r.olay.length === 1 && r.olay[0][1] === '/tr/app/acilis' && govde(r.olay[0]).p === '/tr/antik-yerlesimler');
 r = calistir({ sorgu: UTM, yol: '/tr/app', dil: 'tr' });
@@ -61,7 +63,7 @@ check('uygulama sayfası (lang="tr")', r.olay.length === 1 && r.olay[0][1] === '
 r = calistir({ sorgu: UTM, dil: '' });
 check('dil belirtilmemişse İngilizce uç', r.olay.length === 1 && r.olay[0][1] === '/en/app/acilis');
 r = calistir({ sorgu: '?utm_campaign=kis&x=1' });
-check('yalnız kampanya da gönderilir', r.olay.length === 1 && JSON.stringify(govde(r.olay[0])) === JSON.stringify({ s: '', m: '', c: 'kis', p: '/en/' }));
+check('yalnız kampanya da gönderilir', r.olay.length === 1 && JSON.stringify(govde(r.olay[0])) === JSON.stringify({ s: '', m: '', c: 'kis', n: '', p: '/en/' }));
 r = calistir({ sorgu: '?gclid=abc&utm_source=google&utm_medium=cpc' });
 check('tıklama kimliği gövdeye girmez', r.olay.length === 1 && !('gclid' in govde(r.olay[0])) && !r.olay[0][2].includes('abc'));
 r = calistir({ sorgu: '?utm_source=' + encodeURIComponent('kış kampanyası') });
@@ -90,9 +92,9 @@ r.dinleyici.prerenderingchange[0].f();
 check('sayfa görünür olunca bir kez gönderilir', r.olay.length === 1 && r.olay[0][1] === '/en/app/acilis');
 
 // --- sınırlar ---
-r = calistir({ sorgu: '?utm_source=' + 'a'.repeat(500) + '&utm_medium=' + 'b'.repeat(500) + '&utm_campaign=' + 'c'.repeat(500), yol: '/en/' + 'x'.repeat(900) });
+r = calistir({ sorgu: '?utm_source=' + 'a'.repeat(500) + '&utm_medium=' + 'b'.repeat(500) + '&utm_campaign=' + 'c'.repeat(500) + '&utm_content=' + 'n'.repeat(500), yol: '/en/' + 'x'.repeat(900) });
 const g = govde(r.olay[0]);
-check('uzun değerler 120, yol 300 karakterde kırpılır', g.s.length === 120 && g.m.length === 120 && g.c.length === 120 && g.p.length === 300);
+check('uzun değerler 120, yol 300 karakterde kırpılır', g.s.length === 120 && g.m.length === 120 && g.c.length === 120 && g.n.length === 120 && g.p.length === 300);
 check('betik çerez ve depolama okumaz', !/cookie|localStorage|sessionStorage|indexedDB/i.test(BETIK));
 
 console.log(`\n${gecti} passed, ${kaldi} failed`);

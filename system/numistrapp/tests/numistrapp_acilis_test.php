@@ -70,8 +70,8 @@ namespace {
     $ua  = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
     $srv = ['REQUEST_METHOD' => 'POST', 'HTTP_SEC_FETCH_SITE' => 'same-origin', 'HTTP_USER_AGENT' => $ua];
     $g   = $P::acilisIstek($srv, ['s' => 'Deneme', 'm' => 'paid_social', 'c' => 'Sayac-Test', 'p' => '/en/'], 'www.numistr.org');
-    check('geçerli bildirim', $g === ['s' => 'deneme', 'm' => 'paid_social', 'c' => 'sayac-test', 'p' => '/en/']);
-    check('yalnız kampanya da sayılır', $P::acilisIstek($srv, ['c' => 'kis'], 'www.numistr.org') === ['s' => '', 'm' => '', 'c' => 'kis', 'p' => '']);
+    check('geçerli bildirim', $g === ['s' => 'deneme', 'm' => 'paid_social', 'c' => 'sayac-test', 'n' => '', 'p' => '/en/']);
+    check('yalnız kampanya da sayılır', $P::acilisIstek($srv, ['c' => 'kis'], 'www.numistr.org') === ['s' => '', 'm' => '', 'c' => 'kis', 'n' => '', 'p' => '']);
     check('UTM yoksa sayılmaz', $P::acilisIstek($srv, ['p' => '/en/'], 'www.numistr.org') === null);
     check('temizlenince boş kalan UTM sayılmaz', $P::acilisIstek($srv, ['s' => '!!!', 'm' => ' '], 'www.numistr.org') === null);
     check('GET sayılmaz', $P::acilisIstek(['REQUEST_METHOD' => 'GET'] + $srv, ['s' => 'x'], 'www.numistr.org') === null);
@@ -83,7 +83,17 @@ namespace {
         && strlen($P::acilisIstek($srv, ['s' => 'x', 'c' => str_repeat('c', 99)], 'www.numistr.org')['c']) === 40);
     check('yol 300 karakterde kırpılır; dizi yol boş', strlen($P::acilisIstek($srv, ['s' => 'x', 'p' => '/' . str_repeat('a', 900)], 'www.numistr.org')['p']) === 300
         && $P::acilisIstek($srv, ['s' => 'x', 'p' => ['a']], 'www.numistr.org')['p'] === '');
-    check('yanıtta tarayıcı adı ya da adres yok', array_keys($g) === ['s', 'm', 'c', 'p']);
+    check('yanıtta tarayıcı adı ya da adres yok', array_keys($g) === ['s', 'm', 'c', 'n', 'p']);
+
+    // ---- utm_content (1.5.0) ----
+    check('içerik: geçerli video kimliği olduğu gibi', $P::utmIcerik('klip-il-aristoteles-assos-tr') === 'klip-il-aristoteles-assos-tr');
+    check('içerik: yoksa boş', $P::utmIcerik(null) === '' && $P::utmIcerik('') === '');
+    foreach (['Klip-Deneme', '<b>', 'klip_deneme', 'klip deneme', 'çınar', "klip\n", str_repeat('a', 65)] as $kotu) {
+        check('içerik: uymayan değer diger: ' . substr(json_encode($kotu), 0, 24), $P::utmIcerik($kotu) === 'diger');
+    }
+    check('içerik: dizi diger; 64 karakter kabul', $P::utmIcerik(['x']) === 'diger' && $P::utmIcerik(str_repeat('a', 64)) === str_repeat('a', 64));
+    check('içerik: bildirimde taşınır', $P::acilisIstek($srv, ['s' => 'facebook', 'n' => 'klip-deneme'], 'www.numistr.org')['n'] === 'klip-deneme');
+    check('içerik: tek başına sayım başlatmaz', $P::acilisIstek($srv, ['n' => 'klip-deneme'], 'www.numistr.org') === null);
 
     // ---- bot adları ----
     foreach ([
@@ -230,7 +240,7 @@ namespace {
     // ---- tablo yazımı ----
     $yaz = new class {
         public $sorgular = [];
-        public $satir = [0, 0, 0];
+        public $satir = [0, 0, 0, 0, 0];
         public $calisti = 0;
         public function quoteName($ad) { return '`' . $ad . '`'; }
         public function quote($deger) { return "'" . addslashes((string) $deger) . "'"; }
@@ -241,7 +251,7 @@ namespace {
     $sonuc = $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'deneme', 'paid_social', 'sayac-test', 'en', 'ana');
     $ekle  = end($yaz->sorgular);
     check('yazım: sayıldı ve tek ekleme', $sonuc === 'sayildi' && $yaz->calisti === 1 && count($yaz->sorgular) === 2);
-    check('yazım: yedi sütun, adet + 1', strpos($ekle, "VALUES ('2026-12-07', 'deneme', 'paid_social', 'sayac-test', 'en', 'ana', 1)") !== false
+    check('yazım: sekiz sütun, adet + 1', strpos($ekle, "VALUES ('2026-12-07', 'deneme', 'paid_social', 'sayac-test', '', 'en', 'ana', 1)") !== false
         && strpos($ekle, 'ON DUPLICATE KEY UPDATE `adet` = `adet` + 1') !== false);
     check('yazım: tabloda IP / tarayıcı / saat sütunu yok', preg_match('~ip|agent|saat|zaman|cerez|kimlik~i', $ekle) === 0);
     check('okuma: günün toplamı, ayrı bileşim sayısı, aynı bileşim', strpos($yaz->sorgular[0], 'COUNT(DISTINCT `utm_source`, `utm_medium`, `utm_campaign`)') !== false
@@ -253,15 +263,28 @@ namespace {
 
     $yaz->satir = [500, $P::ACILIS_BILESIM_TAVAN, 0];
     $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'yeni-kaynak', 'cpc', 'kampanya', 'tr', 'sikke');
-    check('bileşim tavanı: yeni bileşim diger kaynağına, ortam ve kampanya boş', strpos(end($yaz->sorgular), "'diger', '', '', 'tr', 'sikke', 1)") !== false);
+    check('bileşim tavanı: yeni bileşim diger kaynağına, ortam ve kampanya boş', strpos(end($yaz->sorgular), "'diger', '', '', '', 'tr', 'sikke', 1)") !== false);
 
     $yaz->satir = [500, $P::ACILIS_BILESIM_TAVAN, 7];
     $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'instagram', 'paid_social', 'kis', 'tr', 'sikke');
-    check('bileşim tavanı: var olan bileşim kendi satırına', strpos(end($yaz->sorgular), "'instagram', 'paid_social', 'kis', 'tr', 'sikke', 1)") !== false);
+    check('bileşim tavanı: var olan bileşim kendi satırına', strpos(end($yaz->sorgular), "'instagram', 'paid_social', 'kis', '', 'tr', 'sikke', 1)") !== false);
+
+    $iTavan = $P::ACILIS_ICERIK_TAVAN;
+    $yazI   = function (array $satir, $icerik) use ($P, $yaz) {
+        $yaz->satir = $satir;
+        $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'facebook', 'social', 'ac-il-tr', 'tr', 'app', $icerik);
+
+        return end($yaz->sorgular);
+    };
+    check('içerik yazılır', strpos($yazI([5, 2, 3, 2, 0], 'klip-a'), "'facebook', 'social', 'ac-il-tr', 'klip-a', 'tr', 'app', 1)") !== false);
+    check('içerik tavanı: yalnız içerik diger olur', strpos($yazI([5000, 9, 3, $iTavan, 0], 'klip-yeni'), "'facebook', 'social', 'ac-il-tr', 'diger', 'tr', 'app', 1)") !== false);
+    check('içerik tavanı: var olan içerik kendi satırına', strpos($yazI([5000, 9, 3, $iTavan, 4], 'klip-a'), "'ac-il-tr', 'klip-a', 'tr'") !== false);
+    check('içerik tavanı: içeriksiz geliş etkilenmez', strpos($yazI([5000, 9, 3, $iTavan, 0], ''), "'ac-il-tr', '', 'tr'") !== false);
+    check('kaynak tavanı içeriği de boşaltır', strpos($yazI([5000, $P::ACILIS_BILESIM_TAVAN, 0, 300, 0], 'klip-a'), "'diger', '', '', '', 'tr', 'app', 1)") !== false);
 
     $yaz->satir = [0, 0, 0];
     $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'x', '', '', 'de', 'uydurma');
-    check('geçersiz tür diger, geçersiz dil en olur', strpos(end($yaz->sorgular), "'x', '', '', 'en', 'diger', 1)") !== false);
+    check('geçersiz tür diger, geçersiz dil en olur', strpos(end($yaz->sorgular), "'x', '', '', '', 'en', 'diger', 1)") !== false);
 
     $yaz->satir = null;
     check('okuma boş dönerse sıfır sayılır', $P::acilisYaz($yaz, 'numistr_utm_acilis', '2026-12-07', 'x', '', '', 'tr', 'ana') === 'sayildi');
@@ -275,7 +298,7 @@ namespace {
     check('betik: ön işleme bitene dek bekler', strpos($b, 'if(d.prerendering){d.addEventListener("prerenderingchange",gonder,{once:true});}') !== false);
     check('betik: sendBeacon, yoksa çerezsiz fetch', strpos($b, 'n.sendBeacon(u,b)') !== false && strpos($b, 'credentials:"omit"') !== false);
     check('betik: çerez ve depolama kullanmaz', preg_match('~cookie|localStorage|sessionStorage|indexedDB~i', $b) === 0);
-    check('betik: yalnız s, m, c, p gönderir', preg_match_all('~b\.append\("([a-z])"~', $b, $m) === 4 && $m[1] === ['s', 'm', 'c', 'p']);
+    check('betik: yalnız s, m, c, n, p gönderir', preg_match_all('~b\.append\("([a-z])"~', $b, $m) === 5 && $m[1] === ['s', 'm', 'c', 'n', 'p']);
     check('betik: etikete güvenli gömülür', strpos($b, '</') === false && strpos($b, '<!--') === false);
     check('betik: hata sayfayı bozmaz (try / catch)', substr_count($b, 'try{') === 2 && substr_count($b, 'catch(e){}') === 2);
 
@@ -290,14 +313,15 @@ namespace {
     // ---- tablo tanımı ve manifest ----
     $sql = (string) file_get_contents(__DIR__ . '/../sql/install.mysql.utf8.sql');
     check('SQL: açılış tablosu ve birincil anahtar', strpos($sql, 'CREATE TABLE IF NOT EXISTS `numistr_utm_acilis`') !== false
-        && strpos($sql, 'PRIMARY KEY (`gun`, `utm_source`, `utm_medium`, `utm_campaign`, `dil`, `sayfa_turu`)') !== false);
+        && strpos($sql, 'PRIMARY KEY (`gun`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `dil`, `sayfa_turu`)') !== false);
     check('SQL: sütun uzunlukları kodla aynı', strpos($sql, '`utm_source` VARCHAR(' . $P::ACILIS_UZUNLUK['s'] . ')') !== false
         && strpos($sql, '`utm_medium` VARCHAR(' . $P::ACILIS_UZUNLUK['m'] . ')') !== false
-        && strpos($sql, '`utm_campaign` VARCHAR(' . $P::ACILIS_UZUNLUK['c'] . ')') !== false);
+        && strpos($sql, '`utm_campaign` VARCHAR(' . $P::ACILIS_UZUNLUK['c'] . ')') !== false
+        && strpos($sql, '`utm_content` VARCHAR(' . $P::ACILIS_ICERIK_UZUNLUK . ')') !== false);
     check('SQL: tür sütunu en uzun türü alır', max(array_map('strlen', $P::ACILIS_TURLER)) <= 10 && strpos($sql, '`sayfa_turu` VARCHAR(10)') !== false);
     check('SQL: mağaza sayacı tablosu yerinde', strpos($sql, 'CREATE TABLE IF NOT EXISTS `numistr_app_tiklama`') !== false);
     $xml = (string) file_get_contents(__DIR__ . '/../numistrapp.xml');
-    check('manifest: 1.4.0 ve acilis_say ayarı', strpos($xml, '<version>1.4.0</version>') !== false && strpos($xml, 'name="acilis_say"') !== false);
+    check('manifest: 1.5.0 ve acilis_say ayarı', strpos($xml, '<version>1.5.0</version>') !== false && strpos($xml, 'name="acilis_say"') !== false);
 
     foreach (['tr-TR', 'en-GB'] as $d) {
         $ini = (string) file_get_contents(__DIR__ . '/../language/' . $d . '/plg_system_numistrapp.ini');
