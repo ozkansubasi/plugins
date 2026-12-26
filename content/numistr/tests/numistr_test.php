@@ -164,5 +164,14 @@ check('video modülü: Joomla ayrıştırması uyarısız', !$vs || count(explod
 check('video modülü: nesnenin biçemi none', $vm->style === 'none');
 check('video modülü: bölüm adı metne çevrilir', json_decode($H::videoModulu(7)->params, true)['bolum'] === '7');
 
+// ------------------------------------------------------- 1.4.0: "Bu kentin hikâyesi" kutusu ---
+$kk = $H::kentKutusu(array('soru' => 'A <b> & "c"?', 'metin' => 'M & N'), 'https://x/tr/y', null, array(), $KOK);
+check('kent kutusu: metin kaçışlı', strpos($kk, 'A &lt;b&gt; &amp;') !== false && strpos($kk, 'M &amp; N') !== false && strpos($kk, '<b>') === false);
+check('kent kutusu: görselsiz, bağlantı var', strpos($kk, '<img') === false && strpos($kk, 'href="https://x/tr/y"') !== false);
+$kg = $H::kentKutusu(array('soru' => 'S', 'metin' => 'M'), 'https://x/tr/y', array('kayit' => $enK, 'url' => 'https://x/tr/c'), $sec, $KOK);
+check('kent kutusu: görsel, sikke bağlantısı ve atıf', substr_count($kg, '<img') === count($sec) && strpos($kg, 'href="https://x/tr/c"') !== false && strpos($kg, 'MS 128–132, gümüş') !== false && strpos($kg, 'img-credit') !== false, $kg);
+check('kutu yeri: ilk h2 öncesi', $H::kutuYerlestir('<p>a</p><h2>b</h2><h2>c</h2>', 'K') === "<p>a</p>K\n<h2>b</h2><h2>c</h2>");
+check('kutu yeri: h2 yoksa sonda', $H::kutuYerlestir('<p>a</p>', 'K') === "<p>a</p>\nK");
+
 echo "\n$ok ok, $fail fail\n";
 exit($fail ? 1 : 0);

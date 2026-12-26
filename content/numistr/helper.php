@@ -452,6 +452,54 @@ class PlgNumistrContentHelper
         return implode("\n", $satir);
     }
 
+    /** Kutuyu ilk <h2>'den önce, h2 yoksa metnin sonuna koyar. */
+    public static function kutuYerlestir($metin, $kutu)
+    {
+        $metin = (string) $metin;
+
+        return preg_match('~<h2\b~i', $metin, $m, PREG_OFFSET_CAPTURE)
+            ? substr($metin, 0, $m[0][1]) . $kutu . "\n" . substr($metin, $m[0][1]) : $metin . "\n" . $kutu;
+    }
+
+    /**
+     * 1.4.0: "Bu kentin hikâyesi" kutusu.
+     *
+     * @param   array       $h        ['soru' =>, 'metin' =>]
+     * @param   string      $yaziUrl  hikâye yazısının adresi
+     * @param   array|null  $k        ['kayit' => self::kayit(), 'url' => sikke sayfası]
+     * @param   array       $secilen  self::secilenler(); boşsa görselsiz
+     * @param   string      $kok      site kökü, sondaki / olmadan
+     */
+    public static function kentKutusu(array $h, $yaziUrl, $k, array $secilen, $kok)
+    {
+        $gorsel = '';
+
+        if ($k && $secilen) {
+            foreach ($secilen as $g) {
+                $gorsel .= '<img src="' . $kok . '/index.php?option=com_numistr&amp;view=gorsel&amp;format=raw&amp;id=' . (int) $g['image_id']
+                    . '&amp;wm=1" alt="' . self::ea('Kentin sikkesi, ' . mb_strtolower(self::YUZ_TR[$g['type'] ?? ''] ?? 'görsel', 'UTF-8'))
+                    . '" loading="lazy" style="width:115px;height:115px;object-fit:contain;display:inline-block">';
+            }
+
+            $bilgi  = implode(', ', array_filter(array(self::tarihAraligi($k['kayit']),
+                self::METAL_TR[strtolower((string) ($k['kayit']['material'] ?? ''))] ?? ''), 'strlen'));
+            $atif   = self::atif($secilen);
+            $gorsel = '<div style="flex:0 1 250px;margin:0 auto;text-align:center">' . $gorsel
+                . '<div style="font-size:13px;line-height:1.5;color:#5b6470"><a href="' . self::ea($k['url']) . '">Kentin sikkesi</a>'
+                . ($bilgi !== '' ? ': ' . self::e($bilgi) : '')
+                . ($atif !== '' ? '<span class="img-credit" style="' . self::S_ATIF . '">' . self::e($atif) . '</span>' : '') . '</div></div>';
+        }
+
+        return '<section class="numistr-kent-hikayesi" style="border:1px solid #d9c9ab;border-left:4px solid #8a5a2b;background:#fbf6ec;'
+            . 'padding:22px 24px;margin:28px 0;border-radius:4px">'
+            . '<div style="font-size:13px;letter-spacing:.05em;color:#8a5a2b;font-weight:600">BU KENTİN HİKÂYESİ</div>'
+            . '<h2 style="margin:6px 0 12px;font-size:25px;line-height:1.3">' . self::e($h['soru']) . '</h2>'
+            . '<div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap"><p style="flex:1 1 300px;margin:0">'
+            . self::e($h['metin']) . '</p>' . $gorsel . '</div>'
+            . '<p style="margin:16px 0 0"><a class="numistr-kent-hikayesi-devam" href="' . self::ea($yaziUrl)
+            . '" style="display:inline-block;background:#8a5a2b;color:#fff;padding:9px 18px;border-radius:3px;text-decoration:none">Devamını okuyun</a></p></section>';
+    }
+
     /**
      * Video bölümü için kayıtsız (veritabanında olmayan) mod_numistr_ilgili modül nesnesi (1.3.0'da eklentinin içindeydi).
      *

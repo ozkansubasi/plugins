@@ -80,6 +80,10 @@ class PlgContentNumistr extends CMSPlugin
 
     public function onContentPrepare($context, &$article, &$params, $page = 0)
     {
+        if ($context === 'com_content.article' && is_object($article) && isset($article->text)) {
+            $this->kentHikayesi($article);
+        }
+
         if (!is_object($article) || !isset($article->text)
             || strpos((string) $article->text, '{' . PlgNumistrContentHelper::KOD) === false) {
             return;
@@ -98,6 +102,45 @@ class PlgContentNumistr extends CMSPlugin
         $article->text = PlgNumistrContentHelper::degistir($article->text, function ($variant, array $ids) use ($dil) {
             return $this->figur($variant, $ids, $dil);
         });
+    }
+
+    /**
+     * 1.4.0: kent sayfasında "Bu kentin hikâyesi" kutusu, giriş paragrafından sonra (ilk <h2>'den önce). Kayıtlar
+     * mod_numistr_ilgili/data/kent_hikayesi.json'da. Bağlı yazı yayında değilse hiçbir şey basılmaz; planlı yazıda kutu
+     * yazı yayımlanınca kendiliğinden çıkar. Sikke görseli figürlerle aynı lisans kapısından geçer. Hata sayfayı düşürmez.
+     */
+    private function kentHikayesi($article)
+    {
+        $yol = JPATH_SITE . '/modules/mod_numistr_ilgili/helper.php';
+
+        if (!$this->app || !$this->app->isClient('site') || empty($article->id)
+            || $this->app->input->getCmd('view') !== 'article'
+            || (int) $this->app->input->getInt('id') !== (int) $article->id || !is_file($yol)) {
+            return;
+        }
+
+        try {
+            require_once $yol;
+
+            if (!method_exists('ModNumistrIlgiliHelper', 'kentHikayeleri')) {
+                return;
+            }
+
+            $h = ModNumistrIlgiliHelper::kentHikayeleri()[(int) $article->id] ?? null;
+            $y = $h ? (ModNumistrIlgiliHelper::makaleler(array($h['yazi']))[0] ?? null) : null;
+
+            if (!$y) {
+                return;
+            }
+
+            $k       = $h['variant'] && $h['gorsel'] ? $this->kayit($h['variant'], 'tr') : null;
+            $secilen = $k ? PlgNumistrContentHelper::secilenler($h['gorsel'], $this->gorseller($h['gorsel']), $h['variant']) : array();
+
+            $article->text = PlgNumistrContentHelper::kutuYerlestir($article->text,
+                PlgNumistrContentHelper::kentKutusu($h, $y['url'], $k, $secilen, PlgNumistrContentHelper::siteKoku(Uri::root())));
+        } catch (\Throwable $e) {
+            \Joomla\CMS\Log\Log::add('plg_content_numistr kent hikâyesi: ' . $e->getMessage(), \Joomla\CMS\Log\Log::WARNING, 'plg_content_numistr');
+        }
     }
 
     private function figur($variant, array $ids, $dil)
