@@ -151,6 +151,17 @@ namespace {
     check('hedef: boş / göreli → null', $K::hedef('', array()) === null && $K::hedef('tr/x', array()) === null);
     check('dil: * → tr-TR', $K::dil('*') === 'tr-TR' && $K::dil('en-GB') === 'en-GB' && $K::dil('tr-TR') === 'tr-TR');
 
+    // ------------------------------------------------- 1.2.0 yanlış bölüm yolu ---
+    $dogru = '/en/anatolian-atlas/33991-the-gold-staters-of-lampsacus';
+    check('bölüm: SEF makale adresi', $K::bolumAdresi('/en/coin-stories/33991-x', array('utm_source' => 'a')) === true);
+    check('bölüm: liste, ana sayfa, tek parçalı yol değil', !$K::bolumAdresi('/en/coin-stories', array()) && !$K::bolumAdresi('/tr/', array()) && !$K::bolumAdresi('/tr/33991-x', array()));
+    check('bölüm: component/, tmpl, option hariç', !$K::bolumAdresi('/tr/component/content/article/5-x', array()) && !$K::bolumAdresi('/tr/a/5-x', array('tmpl' => 'component')) && !$K::bolumAdresi('/tr/a/5-x', array('option' => 'com_content')));
+    check('bölüm: yanlış yol yönlenir, sorgu karşılaştırmayı bozmaz', $K::bolumFarkli('/en/coin-stories/33991-the-gold-staters-of-lampsacus', $dogru . '?utm_source=a') === true);
+    check('bölüm: doğru yol yönlenmez (döngü yok)', $K::bolumFarkli($dogru, $dogru) === false && $K::bolumFarkli($dogru, $dogru . '?utm_source=a') === false);
+    check('bölüm: kodlanmış yol aynı sayılır', $K::bolumFarkli('/tr/a/5-%C3%A7', '/tr/a/5-ç') === false);
+    check('bölüm: sikke hedefi kapsam dışı', $K::bolumFarkli('/tr/semboller/14527-x', '/tr/anatolian-coins/paphlagonia-coins/14527-x') === false);
+    check('bölüm: bölümsüz hedef yönlenmez', $K::bolumFarkli('/tr/a/5-x', '/tr/') === false);
+
     echo "\n$ok ok, $fail fail\n";
     exit($fail ? 1 : 0);
 }

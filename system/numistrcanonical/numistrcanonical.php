@@ -2,7 +2,7 @@
 /**
  * @package     NumisTR Canonical
  * @subpackage  plg_system_numistrcanonical
- * @version     1.1.0
+ * @version     1.2.0
  * @copyright   Copyright (C) 2026 NumisTR. All rights reserved.
  * @license     GNU General Public License version 2 or later
  *
@@ -21,6 +21,10 @@
  *    ve ziyaretçinin görebildiği kayıt; SEF adresi yoksa (menü yolu yok, sonuç yine `component/` ya da sorgulu) dokunmaz.
  *  - `trailing_slash`: sondaki `/` tek biçim — `/tr/anatolian-coins/caria-coins/` → `…/caria-coins`; dil ana sayfası
  *    tersine `/tr` → `/tr/` (Joomla'nın kurduğu ana sayfa adresi). `component/` yolları ve `/index.php…` hariç.
+ * 1.2.0 (27 Ara 2026, NT-261227-011656f7) — `section_redirect`: makale başka bir bölümün yolu altında istenirse
+ * (`/en/coin-stories/33991-…`, doğrusu `/en/anatolian-atlas/33991-…`) site haritasındaki adresine tek 301; sorgu (utm_*) kalır.
+ * Hedef, istekteki menüden bağımsız kurulur (haritadaki gibi). Sikke sayfaları kapsam dışı.
+ *
  * Görsel ucu (`index.php?option=com_numistr&view=gorsel&format=raw`) ve `/api/` etkilenmez: biri HTML değil, öteki site
  * uygulaması değil.
  */
@@ -81,6 +85,46 @@ class PlgSystemNumistrcanonical extends CMSPlugin
 
             if ($hedef !== null && $hedef !== $uri->toString(array('path', 'query'))) {
                 $this->app->redirect($hedef, 301);
+            }
+
+            return;
+        }
+
+        if ((int) $this->params->get('section_redirect', 1) && $in->getCmd('option') === 'com_content'
+            && $in->getCmd('view') === 'article' && $in->getCmd('task', '') === '' && self::bolumAdresi($path, $query)) {
+            try {
+                $hedef = $this->bolumHedefi($in->getInt('id'), $query);
+            } catch (\Throwable $e) {
+                $hedef = null;
+            }
+
+            if ($hedef !== null && self::bolumFarkli($path, $hedef)) {
+                $this->app->redirect($hedef, 301);
+            }
+        }
+    }
+
+    /**
+     * Makalenin haritadaki adresi. Joomla, kategorisinin menüsü olmayan makalede o anki menüye düşer ve yanlış bölümü
+     * geri verir; bu yüzden adres kurulurken etkin menü geçici olarak ana sayfa yapılır (haritayı üreten betikle aynı sonuç).
+     */
+    private function bolumHedefi($id, array $query)
+    {
+        $menu  = $this->app->getMenu();
+        $etkin = $menu->getActive();
+        $ana   = $menu->getDefault($this->app->getLanguage()->getTag());
+
+        if (!$ana) {
+            return null;
+        }
+
+        $menu->setActive($ana->id);
+
+        try {
+            return $this->bilesenHedefi('article', $id, $query);
+        } finally {
+            if ($etkin) {
+                $menu->setActive($etkin->id);
             }
         }
     }
@@ -177,6 +221,23 @@ class PlgSystemNumistrcanonical extends CMSPlugin
 
         return (bool) preg_match('~^/(tr|en)/component/content/~i', (string) $path)
             || (isset($query['option']) && $query['option'] === 'com_content');
+    }
+
+    /** `/tr|en/<bölüm…>/<kimlik>-<ad>` biçiminde SEF makale adresi mi? (`component/`, `tmpl`, `option` sorgusu hariç.) */
+    public static function bolumAdresi($path, array $query)
+    {
+        return !isset($query['tmpl']) && !isset($query['option'])
+            && stripos((string) $path, '/component/') === false
+            && (bool) preg_match('~^/(tr|en)/(?:[^/]+/)+\d+-[^/]+$~', (string) $path);
+    }
+
+    /** Hedef başka bir yol mu? Sikke sayfaları (`/anatolian-coins/`) ve bölümsüz hedef kapsam dışı. */
+    public static function bolumFarkli($path, $hedef)
+    {
+        $yol = (string) strtok((string) $hedef, '?');
+
+        return self::bolumAdresi($yol, array()) && strpos($yol, '/anatolian-coins/') === false
+            && rawurldecode($yol) !== rawurldecode((string) $path);
     }
 
     /** Hedefe taşınacak sorgu: yönlendirme parametreleri atılır, ötekiler (utm_*, start) kalır. */
