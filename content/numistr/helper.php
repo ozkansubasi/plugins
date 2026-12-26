@@ -462,7 +462,7 @@ class PlgNumistrContentHelper
     }
 
     /**
-     * 1.4.0: "Bu kentin hikâyesi" kutusu.
+     * 1.4.0: "Bu kentin hikâyesi" kutusu. 1.5.0: İngilizcesi ($dil = 'en').
      *
      * @param   array       $h        ['soru' =>, 'metin' =>]
      * @param   string      $yaziUrl  hikâye yazısının adresi
@@ -470,34 +470,37 @@ class PlgNumistrContentHelper
      * @param   array       $secilen  self::secilenler(); boşsa görselsiz
      * @param   string      $kok      site kökü, sondaki / olmadan
      */
-    public static function kentKutusu(array $h, $yaziUrl, $k, array $secilen, $kok)
+    public static function kentKutusu(array $h, $yaziUrl, $k, array $secilen, $kok, $dil = 'tr')
     {
+        $en     = $dil === 'en';
+        $yuzler = $en ? self::YUZ_EN : self::YUZ_TR;
+        $sikke  = $en ? 'Coin of the city' : 'Kentin sikkesi';
         $gorsel = '';
 
         if ($k && $secilen) {
             foreach ($secilen as $g) {
                 $gorsel .= '<img src="' . $kok . '/index.php?option=com_numistr&amp;view=gorsel&amp;format=raw&amp;id=' . (int) $g['image_id']
-                    . '&amp;wm=1" alt="' . self::ea('Kentin sikkesi, ' . mb_strtolower(self::YUZ_TR[$g['type'] ?? ''] ?? 'görsel', 'UTF-8'))
+                    . '&amp;wm=1" alt="' . self::ea($sikke . ', ' . mb_strtolower($yuzler[$g['type'] ?? ''] ?? ($en ? 'image' : 'görsel'), 'UTF-8'))
                     . '" loading="lazy" style="width:115px;height:115px;object-fit:contain;display:inline-block">';
             }
 
-            $bilgi  = implode(', ', array_filter(array(self::tarihAraligi($k['kayit']),
-                self::METAL_TR[strtolower((string) ($k['kayit']['material'] ?? ''))] ?? ''), 'strlen'));
+            $bilgi  = implode(', ', array_filter(array($en ? self::tarihAraligiEn($k['kayit']) : self::tarihAraligi($k['kayit']),
+                ($en ? self::METAL_EN : self::METAL_TR)[strtolower((string) ($k['kayit']['material'] ?? ''))] ?? ''), 'strlen'));
             $atif   = self::atif($secilen);
             $gorsel = '<div style="flex:0 1 250px;margin:0 auto;text-align:center">' . $gorsel
-                . '<div style="font-size:13px;line-height:1.5;color:#5b6470"><a href="' . self::ea($k['url']) . '">Kentin sikkesi</a>'
+                . '<div style="font-size:13px;line-height:1.5;color:#5b6470"><a href="' . self::ea($k['url']) . '">' . $sikke . '</a>'
                 . ($bilgi !== '' ? ': ' . self::e($bilgi) : '')
                 . ($atif !== '' ? '<span class="img-credit" style="' . self::S_ATIF . '">' . self::e($atif) . '</span>' : '') . '</div></div>';
         }
 
         return '<section class="numistr-kent-hikayesi" style="border:1px solid #d9c9ab;border-left:4px solid #8a5a2b;background:#fbf6ec;'
             . 'padding:22px 24px;margin:28px 0;border-radius:4px">'
-            . '<div style="font-size:13px;letter-spacing:.05em;color:#8a5a2b;font-weight:600">BU KENTİN HİKÂYESİ</div>'
+            . '<div style="font-size:13px;letter-spacing:.05em;color:#8a5a2b;font-weight:600">' . ($en ? 'THE STORY OF THIS CITY' : 'BU KENTİN HİKÂYESİ') . '</div>'
             . '<h2 style="margin:6px 0 12px;font-size:25px;line-height:1.3">' . self::e($h['soru']) . '</h2>'
             . '<div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap"><p style="flex:1 1 300px;margin:0">'
             . self::e($h['metin']) . '</p>' . $gorsel . '</div>'
             . '<p style="margin:16px 0 0"><a class="numistr-kent-hikayesi-devam" href="' . self::ea($yaziUrl)
-            . '" style="display:inline-block;background:#8a5a2b;color:#fff;padding:9px 18px;border-radius:3px;text-decoration:none">Devamını okuyun</a></p></section>';
+            . '" style="display:inline-block;background:#8a5a2b;color:#fff;padding:9px 18px;border-radius:3px;text-decoration:none">' . ($en ? 'Read the full story' : 'Devamını okuyun') . '</a></p></section>';
     }
 
     /**

@@ -170,6 +170,9 @@ check('kent kutusu: metin kaçışlı', strpos($kk, 'A &lt;b&gt; &amp;') !== fal
 check('kent kutusu: görselsiz, bağlantı var', strpos($kk, '<img') === false && strpos($kk, 'href="https://x/tr/y"') !== false);
 $kg = $H::kentKutusu(array('soru' => 'S', 'metin' => 'M'), 'https://x/tr/y', array('kayit' => $enK, 'url' => 'https://x/tr/c'), $sec, $KOK);
 check('kent kutusu: görsel, sikke bağlantısı ve atıf', substr_count($kg, '<img') === count($sec) && strpos($kg, 'href="https://x/tr/c"') !== false && strpos($kg, 'MS 128–132, gümüş') !== false && strpos($kg, 'img-credit') !== false, $kg);
+$ke = $H::kentKutusu(array('soru' => 'S', 'metin' => 'M'), 'https://x/en/y', array('kayit' => $enK, 'url' => 'https://x/en/c'), $sec, $KOK, 'en');
+check('kent kutusu: İngilizce', strpos($ke, 'THE STORY OF THIS CITY') !== false && strpos($ke, 'Read the full story') !== false && strpos($ke, 'Coin of the city</a>: AD 128–132, silver') !== false && !preg_match('~Kentin|Devam|HİKÂYE|gümüş|yüz~u', $ke), $ke);
+check('kent kutusu: dil verilmezse Türkçe', $kg === $H::kentKutusu(array('soru' => 'S', 'metin' => 'M'), 'https://x/tr/y', array('kayit' => $enK, 'url' => 'https://x/tr/c'), $sec, $KOK, 'tr'));
 check('kutu yeri: ilk h2 öncesi', $H::kutuYerlestir('<p>a</p><h2>b</h2><h2>c</h2>', 'K') === "<p>a</p>K\n<h2>b</h2><h2>c</h2>");
 check('kutu yeri: h2 yoksa sonda', $H::kutuYerlestir('<p>a</p>', 'K') === "<p>a</p>\nK");
 

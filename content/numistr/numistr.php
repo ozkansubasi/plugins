@@ -133,11 +133,12 @@ class PlgContentNumistr extends CMSPlugin
                 return;
             }
 
-            $k       = $h['variant'] && $h['gorsel'] ? $this->kayit($h['variant'], 'tr') : null;
+            $dil     = $h['dil'] ?? 'tr';   // 1.5.0: İngilizce kent sayfaları (modül 1.9.0)
+            $k       = $h['variant'] && $h['gorsel'] ? $this->kayit($h['variant'], $dil) : null;
             $secilen = $k ? PlgNumistrContentHelper::secilenler($h['gorsel'], $this->gorseller($h['gorsel']), $h['variant']) : array();
 
             $article->text = PlgNumistrContentHelper::kutuYerlestir($article->text,
-                PlgNumistrContentHelper::kentKutusu($h, $y['url'], $k, $secilen, PlgNumistrContentHelper::siteKoku(Uri::root())));
+                PlgNumistrContentHelper::kentKutusu($h, $y['url'], $k, $secilen, PlgNumistrContentHelper::siteKoku(Uri::root()), $dil));
         } catch (\Throwable $e) {
             \Joomla\CMS\Log\Log::add('plg_content_numistr kent hikâyesi: ' . $e->getMessage(), \Joomla\CMS\Log\Log::WARNING, 'plg_content_numistr');
         }
