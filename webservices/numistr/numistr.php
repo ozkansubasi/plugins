@@ -125,6 +125,11 @@ if (file_exists(__DIR__ . '/helpers/RelatedArticlesHelper.php')) {
     require_once __DIR__ . '/helpers/RelatedArticlesHelper.php';
 }
 
+// ---- Hikaye kartlari (1.35.0) - optional: yoksa /v1/stories bos liste, featured hikayesiz doner ----
+if (file_exists(__DIR__ . '/helpers/StoryHelper.php')) {
+    require_once __DIR__ . '/helpers/StoryHelper.php';
+}
+
 // ---- AI Assistant (ADR-003, Phase 1) - optional, all-or-nothing ----
 // The controller is only loaded when every helper it depends on is present,
 // so a partial upload can never take the rest of /v1 down (2026-07-08 lesson).
@@ -624,6 +629,12 @@ class PlgWebservicesNumistr extends CMSPlugin
         // ===================== UNIVERSITY APPLICATION: /v1/university-application ======
         if (preg_match('~(?:/api)?(?:/index\.php)?/v1/university-application(?:[/?#;]|$)~', $uri)) {
             $this->handleUniversityApplication($uri);
+            return;
+        }
+
+        // ===================== STORIES: /v1/stories (1.35.0) ===============
+        if (preg_match('~(?:/api)?(?:/index\.php)?/v1/stories(?:[/?#;]|$)~', $uri)) {
+            $this->handleStories($uri);
             return;
         }
 
@@ -3346,6 +3357,20 @@ class PlgWebservicesNumistr extends CMSPlugin
             $article = $db->loadAssoc();
             $reason  = 'today';
 
+            // 1.35.0: yeni yazı yoksa haftada iki gün kart hikâyesi olan bir yazı (NumisTRStories::GUNLER).
+            $lang       = Factory::getApplication()->input->getString('lang', 'tr') === 'en' ? 'en' : 'tr';
+            $hikayeler  = $this->yayindakiHikayeler($db, $lang);
+            $gununKenti = !$article && $hikayeler ? NumisTRStories::gununKenti(array_keys($hikayeler), $gun) : null;
+
+            if ($gununKenti !== null) {
+                $reason = 'rotation';
+                $db->setQuery($db->getQuery(true)
+                    ->select($db->quoteName($alanlar))
+                    ->from($db->quoteName('#__content', 'c'))
+                    ->where($db->quoteName('c.id') . ' = ' . (int)$hikayeler[$gununKenti]['yazi']));
+                $article = $db->loadAssoc();
+            }
+
             if (!$article) {
                 // Yoksa günlük dönüşüm: yer / hükümdar etiketli (sikkeye bağlı) yazılar arasında; hiç yoksa bütün yazılar.
                 $reason   = 'rotation';
@@ -3446,6 +3471,9 @@ class PlgWebservicesNumistr extends CMSPlugin
                     // 1.31.0 (eklemeli; eski uygulamalar yok sayar)
                     'reason' => $reason,
                     'coin' => $coin,
+                    // 1.35.0 (eklemeli): yazının kart hikâyesi (yoksa null) ve "Tüm hikâyeler" bağlantısı için bayrak
+                    'story' => $this->yazininHikayesi($db, $hikayeler, (int)$article['id']),
+                    'stories_available' => (bool)$hikayeler,
                 ]
             ];
 
@@ -3454,6 +3482,70 @@ class PlgWebservicesNumistr extends CMSPlugin
         } catch (\Throwable $e) {
             $this->responseHelper->sendServerError($e);
         }
+    }
+
+    /**
+     * GET /v1/stories?lang=tr|en  (1.35.0, M62)
+     * Yazısı yayında olan kart hikâyeleri, en yeni yazı önce. Modül ya da yardımcı yoksa boş dizi.
+     */
+    private function handleStories(string $uri): void
+    {
+        $this->dbg('stories', $uri);
+        $this->checkRateLimit('stories', $this->config['RATE_LIMITS']['default'] ?? 60);
+
+        try {
+            $db    = Factory::getDbo();
+            $lang  = Factory::getApplication()->input->getString('lang', 'tr') === 'en' ? 'en' : 'tr';
+            $liste = $this->yayindakiHikayeler($db, $lang);
+            uasort($liste, function ($a, $b) { return $b['yazi'] <=> $a['yazi']; });
+
+            $this->responseHelper->sendJson(['data' => $this->hikayeOgeleri($db, $liste)]);
+        } catch (\Throwable $e) {
+            $this->responseHelper->sendServerError($e);
+        }
+    }
+
+    /** Hikâye hatası günün yazısını düşürmez: boş dizi. */
+    private function yayindakiHikayeler($db, string $lang): array
+    {
+        try {
+            return class_exists('NumisTRStories') ? NumisTRStories::yayindakiler($db, $lang) : [];
+        } catch (\Throwable $e) {
+            $this->dbg('stories-error', $e->getMessage());
+            return [];
+        }
+    }
+
+    private function yazininHikayesi($db, array $hikayeler, int $yazi): ?array
+    {
+        try {
+            return $this->hikayeOgeleri($db, array_filter($hikayeler, function ($k) use ($yazi) {
+                return (int)$k['yazi'] === $yazi;
+            }))[0] ?? null;
+        } catch (\Throwable $e) {
+            $this->dbg('stories-error', $e->getMessage());
+            return null;
+        }
+    }
+
+    /** [kent => kayıt] → yanıt öğeleri; görseller getVariantImages'in lisans kapısından geçer. */
+    private function hikayeOgeleri($db, array $hikayeler): array
+    {
+        $sikkeler = array_filter(array_map('intval', array_column($hikayeler, 'variant')));
+        $adlar    = $sikkeler ? ($db->setQuery($db->getQuery(true)
+            ->select($db->quoteName(['id', 'title']))
+            ->from($db->quoteName('#__content'))
+            ->where($db->quoteName('state') . ' = 1')
+            ->where($db->quoteName('id') . ' IN (' . implode(',', $sikkeler) . ')'))->loadAssocList('id', 'title') ?: []) : [];
+        $sonuc = [];
+
+        foreach ($hikayeler as $kent => $k) {
+            $v       = (int)$k['variant'];
+            $gorsel  = isset($adlar[$v]) ? $this->getVariantImages($db, $v, 0, 1) : [];
+            $sonuc[] = NumisTRStories::oge((int)$kent, $k, $gorsel, (string)($adlar[$v] ?? ''));
+        }
+
+        return $sonuc;
     }
 
     /**
