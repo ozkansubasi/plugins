@@ -244,6 +244,10 @@ return [
         'site'        => '/(numistr|site|uyelik|üyelik|membership|pro\b|abonelik|subscription|uygulama|\bapp\b|tarama|scan|fiyat|price|iletisim|iletişim|contact|kayit|kayıt|register|login|giris|giriş|hakkinda|hakkında|about|nasil|nasıl|how)/iu',
     ],
 
+    // A "site" label is kept only when the message names one of these topics; otherwise
+    // the question goes to explain (AssistantController::groundedRoute, 1.35.1).
+    'site_topic' => '/(numistr|anatolian ?coins|\bsite|\bsayfa|website|\bpage\b|\büye|\buye|\bmember|\bpro\b|\bpro\\\'|premium|abone|subscri|uygulama|\bapp\b|\bapps\b|android|iphone|\bios\b|app store|google play|indir|download|tara(ma|t|y)|\bscan|fotoğraf|fotograf|\bphoto|\bkota|quota|\blimit|ücret|ucret|fiyat|\bprice|\bfree\b|\bcost|ödeme|odeme|\bpay(ment|ments|ing)?\b|\biade|refund|iptal|cancel|iletişim|iletisim|contact|e-?posta|e-?mail|\bkayıt ol|\bkayit ol|register|sign ?(up|in)|\blog ?in\b|giriş yap|giris yap|hesab|hesap|account|şifre|sifre|parola|password|gizlilik|privacy|kvkk|gdpr|\bveri(m|niz|miz|ler)|\bdata\b|çerez|cerez|cookie|bülten|bulten|newsletter|koleksiyon|collection|favori|favou?rite|asistan|assistant|yapay zek|\bsen kimsin|who are you|\bsiz kimsiniz|neler yapabil|what can you|yardım|yardim|\bhelp\b|görsel kullan|telif|copyright|licen[sc]e|lisans|kaynakça|\bapi\b)/iu',
+
     // ================= Static replies =================
     'messages' => [
         'tr' => [

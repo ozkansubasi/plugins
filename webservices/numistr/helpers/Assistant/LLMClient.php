@@ -203,19 +203,57 @@ class NumisTRLLMClient
             $resp = $this->geminiCall($model, $body, $timeout);
         }
 
-        $text  = $resp['ok'] ? trim(self::geminiText($resp['data'])) : '';
-        $usage = $resp['data']['usageMetadata'] ?? [];
+        $text      = $resp['ok'] ? trim(self::geminiText($resp['data'])) : '';
+        $usage     = $resp['data']['usageMetadata'] ?? [];
+        $tokensIn  = (int) ($usage['promptTokenCount'] ?? 0);
+        $tokensOut = (int) ($usage['candidatesTokenCount'] ?? 0);
+        $cachedIn  = (int) ($usage['cachedContentTokenCount'] ?? 0);
+
+        // HTTP 200 with no text happens (measured 2026-12-28: 5530 tokens in, 0 out, the
+        // visitor saw "could not answer"). One retry, and the provider's reason is kept
+        // so the caller can log it; before this the reason was lost.
+        if ($resp['ok'] && $text === '') {
+            $reason = self::emptyReason($resp['data']);
+            $resp   = $this->geminiCall($model, $body, $timeout);
+            $text   = $resp['ok'] ? trim(self::geminiText($resp['data'])) : '';
+            $usage  = $resp['data']['usageMetadata'] ?? [];
+
+            $tokensIn  += (int) ($usage['promptTokenCount'] ?? 0);
+            $tokensOut += (int) ($usage['candidatesTokenCount'] ?? 0);
+            $cachedIn  += (int) ($usage['cachedContentTokenCount'] ?? 0);
+
+            $second        = $text !== '' ? 'ok' : ($resp['ok'] ? self::emptyReason($resp['data']) : (string) $resp['error']);
+            $resp['error'] = 'empty answer (' . $reason . '), retry: ' . $second;
+        }
 
         return [
             'ok'            => $resp['ok'] && $text !== '',
             'text'          => $text,
-            'tokens_in'     => (int) ($usage['promptTokenCount'] ?? 0),
-            'tokens_out'    => (int) ($usage['candidatesTokenCount'] ?? 0),
-            'cached_tokens' => (int) ($usage['cachedContentTokenCount'] ?? 0),
+            'tokens_in'     => $tokensIn,
+            'tokens_out'    => $tokensOut,
+            'cached_tokens' => $cachedIn,
             'model'         => $model,
             'cache_hit'     => !empty($usage['cachedContentTokenCount']),
             'error'         => $resp['error'],
         ];
+    }
+
+    /** Why a 200 response carried no text: finish / block reason and thinking tokens. Pure/testable. */
+    public static function emptyReason(array $data): string
+    {
+        $out = [];
+
+        if (!empty($data['promptFeedback']['blockReason'])) {
+            $out[] = 'block=' . $data['promptFeedback']['blockReason'];
+        }
+
+        $out[] = 'finish=' . (string) ($data['candidates'][0]['finishReason'] ?? 'none');
+
+        if (!empty($data['usageMetadata']['thoughtsTokenCount'])) {
+            $out[] = 'thoughts=' . (int) $data['usageMetadata']['thoughtsTokenCount'];
+        }
+
+        return implode(' ', $out);
     }
 
     private static function geminiText(array $data): string

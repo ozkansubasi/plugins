@@ -69,8 +69,16 @@ class AssistantController
     private static function log(string $branch, string $message): void
     {
         try {
-            $logger = Factory::getContainer()->get('logger');
-            $logger->info('[NumisTR-Assistant] branch="' . $branch . '" msg="' . $message . '"');
+            // Own file: the container logger wrote nowhere, so failures left no trace
+            // (found 2026-12-28). Provider errors only, never the visitor's message.
+            static $ready = false;
+
+            if (!$ready) {
+                \Joomla\CMS\Log\Log::addLogger(['text_file' => 'numistr_assistant.php'], \Joomla\CMS\Log\Log::ALL, ['numistr-assistant']);
+                $ready = true;
+            }
+
+            \Joomla\CMS\Log\Log::add($branch . ': ' . mb_substr($message, 0, 300), \Joomla\CMS\Log\Log::WARNING, 'numistr-assistant');
         } catch (\Throwable $e) {
             // no-op
         }
@@ -1173,7 +1181,7 @@ class AssistantController
         $models   = self::$config['models'] ?? [];
 
         $cls       = self::classify($llm, $message, $lang);
-        $route     = $cls['route'];
+        $route     = self::groundedRoute($cls['route'], $message, (string) (self::$config['site_topic'] ?? ''));
         $tokensIn  = $cls['tokens_in'];
         $tokensOut = $cls['tokens_out'];
         $cost      = NumisTRLLMClient::cost($costs, (string) ($models['classify'] ?? ''), $cls['tokens_in'], $cls['tokens_out']);
@@ -1516,7 +1524,8 @@ class AssistantController
             'cache_key'  => 'site_' . $lang,
         ]);
 
-        if (!$r['ok']) {
+        if ($r['error'] !== '') {
+            // also set when the retry succeeded: the first, empty answer is worth counting
             self::log('site-llm', $r['error']);
         }
 
@@ -1576,12 +1585,14 @@ class AssistantController
         // Tarsus Stateri", which cover exactly that ground and were never fetched.
         // search_coins answers "which coins", not "tell me about them"; the narrative
         // lives in the articles, so the articles have to be in front of the model.
-        $preType = $route === 'settlement' ? 'settlements' : null;
-
+        //
+        // No type filter since 1.35.1. "Geldim, gordum, yendim nerede soylendi?" is read
+        // as a settlement question because of "nerede", and the blog post that answers
+        // it was never searched. Settlement pages still rank first for place names.
         if (in_array($route, ['settlement', 'coin_search'], true)) {
             $pre = $tools->execute(
                 'search_site',
-                ['query' => $message, 'lang' => $lang, 'type' => $preType, 'limit' => 4],
+                ['query' => $message, 'lang' => $lang, 'type' => null, 'limit' => 5],
                 $lang
             );
 
@@ -1722,8 +1733,11 @@ class AssistantController
             'max_output' => (int) $limits['max_output'],
         ]);
 
-        if (!$r['ok']) {
+        if ($r['error'] !== '') {
             self::log('explain-llm', $r['error']);
+        }
+
+        if (!$r['ok']) {
             $first      = $kbItems ? $kbItems[0] : $siteItems[0];
             $r['text']  = (string) ($first['text'] ?? '');
         }
@@ -1749,7 +1763,7 @@ class AssistantController
         $model  = (string) (self::$config['models']['classify'] ?? 'gemini-2.5-flash-lite');
         $system = "Classify the user's message for the NumisTR assistant (ancient Anatolian coins website). "
             . "Reply with EXACTLY ONE WORD from: site, coin_search, settlement, explain, other.\n"
-            . "- site: questions about the NumisTR website, membership, Pro, prices, app, scanning quota, contact, data usage, how to use the site, what NumisTR is.\n"
+            . "- site: questions about the NumisTR website, membership, Pro, prices, app, scanning quota, contact, data usage, how to use the site, what NumisTR is. NEVER for questions about history, people, sayings or ancient places.\n"
             . "- coin_search: wants to FIND or LIST actual coins by region, metal, date, mint, ruler or type (e.g. 'silver coins of Caria 4th century BC', 'Ephesus tetradrachms', 'coins of Croesus').\n"
             . "  DISAMBIGUATION: a bare 'X nedir' / 'what is X' / 'X ne demek' with no region, date, metal, mint or ruler is a DEFINITION request -> explain, even when X is a denomination (stater, tetradrahmi, obol, drahmi). Choose coin_search only when the user wants to see coins.\n"
             . "- settlement: asks about an ancient city/site/settlement: where it is, its history, whether it minted coins (e.g. 'Aphrodisias nerede', 'tell me about Sardes').\n"
@@ -1761,6 +1775,8 @@ class AssistantController
             . "\"Show me bronze coins from Pergamon\" -> coin_search\n"
             . "\"Aphrodisias hangi bolgede?\" -> settlement\n"
             . "\"Where is Xanthos\" -> settlement\n"
+            . "\"Zela hakkinda bilgi ver\" -> settlement\n"
+            . "\"Veni vidi vici nerede soylendi?\" -> explain\n"
             . "\"Tetradrahmi nedir?\" -> explain\n"
             . "\"Stater nedir?\" -> explain\n"
             . "\"Obol ne demek\" -> explain\n"
@@ -1783,6 +1799,26 @@ class AssistantController
         }
 
         return ['route' => $route, 'tokens_in' => (int) $r['tokens_in'], 'tokens_out' => (int) $r['tokens_out']];
+    }
+
+    /**
+     * The site route answers from the hand-written core KB and searches nothing. A
+     * history or city question sent there is answered from the model's memory: "Veni
+     * vidi vici hangi kentte soylendi?" came back wrong and without a source
+     * (2026-12-28). A "site" label therefore holds only when the message names a site
+     * topic; anything else goes to explain, which searches first and falls back to the
+     * site route itself when nothing is found. Pure/testable.
+     */
+    public static function groundedRoute(string $route, string $message, string $siteTopicRe): string
+    {
+        if ($route !== 'site' || $siteTopicRe === '') {
+            return $route;
+        }
+
+        $hit = @preg_match($siteTopicRe, $message);
+
+        // a broken pattern (false) must not re-route everything
+        return $hit === 0 ? 'explain' : 'site';
     }
 
     /**
