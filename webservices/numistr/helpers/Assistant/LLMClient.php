@@ -103,9 +103,11 @@ class NumisTRLLMClient
             'contents'          => [['role' => 'user', 'parts' => [['text' => $message]]]],
             'systemInstruction' => ['parts' => [['text' => $systemPrompt]]],
             'generationConfig'  => [
-                'maxOutputTokens' => 8,
+                // Thinking counts against this limit. With 8 the model spent it all on thinking and
+                // returned nothing, so most questions silently took the regex fallback (2026-12-28).
+                'maxOutputTokens' => (int) ($this->config['gemini_classify_max_output'] ?? 512),
                 'temperature'     => 0,
-                'thinkingConfig'  => ['thinkingBudget' => (int) ($this->config['gemini_thinking_budget'] ?? 0)],
+                'thinkingConfig'  => ['thinkingLevel' => (string) ($this->config['gemini_thinking_level'] ?? 'low')],
             ],
         ];
 
@@ -127,10 +129,10 @@ class NumisTRLLMClient
             'ok'         => $resp['ok'],
             'label'      => $label,
             'tokens_in'  => (int) ($usage['promptTokenCount'] ?? 0),
-            'tokens_out' => (int) ($usage['candidatesTokenCount'] ?? 0),
+            'tokens_out' => self::outputTokens($usage),
             'model'      => $model,
             'cache_hit'  => false,
-            'error'      => $resp['error'],
+            'error'      => $resp['ok'] && $label === null ? 'no label (' . self::emptyReason($resp['data']) . ')' : $resp['error'],
         ];
     }
 
@@ -162,9 +164,10 @@ class NumisTRLLMClient
         $contents[] = ['role' => 'user', 'parts' => [['text' => $message]]];
 
         $genCfg = [
-            'maxOutputTokens' => $maxOut,
+            // room for thinking on top of the answer length the caller asked for
+            'maxOutputTokens' => $maxOut + (int) ($this->config['gemini_thinking_headroom'] ?? 1024),
             'temperature'     => $temp,
-            'thinkingConfig'  => ['thinkingBudget' => (int) ($this->config['gemini_thinking_budget'] ?? 0)],
+            'thinkingConfig'  => ['thinkingLevel' => (string) ($this->config['gemini_thinking_level'] ?? 'low')],
         ];
 
         $cacheKey  = (string) ($opts['cache_key'] ?? '');
@@ -206,7 +209,7 @@ class NumisTRLLMClient
         $text      = $resp['ok'] ? trim(self::geminiText($resp['data'])) : '';
         $usage     = $resp['data']['usageMetadata'] ?? [];
         $tokensIn  = (int) ($usage['promptTokenCount'] ?? 0);
-        $tokensOut = (int) ($usage['candidatesTokenCount'] ?? 0);
+        $tokensOut = self::outputTokens($usage);
         $cachedIn  = (int) ($usage['cachedContentTokenCount'] ?? 0);
 
         // HTTP 200 with no text happens (measured 2026-12-28: 5530 tokens in, 0 out, the
@@ -219,7 +222,7 @@ class NumisTRLLMClient
             $usage  = $resp['data']['usageMetadata'] ?? [];
 
             $tokensIn  += (int) ($usage['promptTokenCount'] ?? 0);
-            $tokensOut += (int) ($usage['candidatesTokenCount'] ?? 0);
+            $tokensOut += self::outputTokens($usage);
             $cachedIn  += (int) ($usage['cachedContentTokenCount'] ?? 0);
 
             $second        = $text !== '' ? 'ok' : ($resp['ok'] ? self::emptyReason($resp['data']) : (string) $resp['error']);
@@ -236,6 +239,12 @@ class NumisTRLLMClient
             'cache_hit'     => !empty($usage['cachedContentTokenCount']),
             'error'         => $resp['error'],
         ];
+    }
+
+    /** Billed output: the answer plus thinking tokens (both at the output price). Pure/testable. */
+    public static function outputTokens(array $usage): int
+    {
+        return (int) ($usage['candidatesTokenCount'] ?? 0) + (int) ($usage['thoughtsTokenCount'] ?? 0);
     }
 
     /** Why a 200 response carried no text: finish / block reason and thinking tokens. Pure/testable. */

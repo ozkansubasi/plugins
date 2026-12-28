@@ -54,9 +54,9 @@ There are TR and EN articles for 1,600+ ancient cities/sites. Each article cover
 - Scope of offline access: the user's **own collection** and the **coins matched in their scan history**. Data and images for those records are kept on the device and open without a connection.
 - ⚠️ There is no bulk download of the whole catalogue (10,000+ coins, 11,000+ images), and none is planned.
 - Pro price: **€3.99 / month** or **€34.99 / year** (Turkiye: 99.99 TL / 839.99 TL; the yearly plan saves about 30%).
-- Pro can be bought through **two channels**: (1) **on the website** — the "Go PRO" button on /en/plans, payment handled by iyzico, card details are never stored by NumisTR; (2) **in the AnatolianCoins app** via a Google Play subscription. Prices are the same in both.
+- Pro can be bought through **two channels**: (1) **on the website** — the "Go PRO" button on /en/plans, payment handled by iyzico, card details are never stored by NumisTR; (2) **in the AnatolianCoins app** via an App Store (iPhone) or Google Play (Android) subscription. Prices are the same.
 - One account for both: the website and the app share the same membership (Auth0), so Pro bought in either channel applies to both.
-- Managing/cancelling: a web subscription is cancelled at **/en/my-account**, a Play subscription at **Google Play > Subscriptions**. Pro continues until the end of the paid period.
+- Managing/cancelling: a web subscription is cancelled at **/en/my-account**, an App Store subscription on iPhone at **Settings > your name > Subscriptions**, a Play subscription at **Google Play > Subscriptions**. Pro continues until the end of the paid period.
 - Scan quota resets on the 1st of every month.
 - University students can apply for free Pro access with the "University Application" form in the app.
 - App sign-in: Google account or e-mail/password (Auth0). Password reset is done from the app.
@@ -114,9 +114,9 @@ Upload a photo of the obverse (and optionally the reverse) **in the AnatolianCoi
 3. **What is my coin worth?** NumisTR does not appraise or trade coins. Consult an auction house or expert for valuation.
 4. **Can I buy or sell coins here?** No, NumisTR is not a marketplace.
 5. **May I use the data and images?** Yes for education/research with attribution; images are watermarked and commercial use needs permission (see the Data Use Policy page).
-6. **How do I get Pro?** Two ways: on the website at /en/plans (payment via iyzico) or in the app via a Google Play subscription. Price: €3.99/month or €34.99/year (Turkiye: 99.99 TL / 839.99 TL).
-7. **How do I cancel?** If you subscribed on the website, at /en/my-account; if in the app, via Google Play > Subscriptions. Either way Pro continues until the end of the paid period.
-8. **Is there an iOS version?** Currently Android (Google Play); iOS is planned.
+6. **How do I get Pro?** Two ways: on the website at /en/plans (payment via iyzico) or in the app via an App Store or Google Play subscription. Price: €3.99/month or €34.99/year (Turkiye: 99.99 TL / 839.99 TL).
+7. **How do I cancel?** If you subscribed on the website, at /en/my-account; if in the app, on iPhone at Settings > your name > Subscriptions, on Android via Google Play > Subscriptions. Either way Pro continues until the end of the paid period.
+8. **Is there an iOS version?** Yes. "Anatolian Coins" is available on the App Store (iPhone) and on Google Play (Android).
 9. **When does my scan quota reset?** On the 1st of each month.
 10. **Which regions are covered?** The 16 main ancient Anatolian regions plus Other (see the region list).
 11. **Where is the ancient map?** At /en/ancient-map. It currently shows the main regions and mints; adding every settlement to the map is in progress.

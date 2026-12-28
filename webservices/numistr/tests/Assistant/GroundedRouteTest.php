@@ -69,3 +69,37 @@ check('empty then text: retried, tokens summed, reason kept', $n === 2 && $r['ok
 check('empty twice: two calls only, not ok', $n === 2 && !$r['ok'] && $r['error'] !== '');
 [$r, $n] = $run([['http' => 500, 'error' => 'boom', 'json' => []]]);
 check('http error is not retried here', $n === 1 && !$r['ok']);
+
+// ---- 1.35.2: thinking level + headroom, classifier reason, billed tokens ----
+check('thinking tokens are billed output', NumisTRLLMClient::outputTokens(['candidatesTokenCount' => 1, 'thoughtsTokenCount' => 85]) === 86);
+
+if (!class_exists('RecordingGemini1352')) {
+    class RecordingGemini1352 extends ScriptedGemini1351
+    {
+        public $bodies = [];
+
+        protected function httpJson(string $url, array $body, array $headers, int $timeout): array
+        {
+            $this->bodies[] = $body;
+
+            return parent::httpJson($url, $body, $headers, $timeout);
+        }
+    }
+}
+
+$c = new RecordingGemini1352($cfg, ['GEMINI_API_KEY' => 'x']);
+$c->queue = [['http' => 200, 'error' => '', 'json' => ['candidates' => [['finishReason' => 'MAX_TOKENS']], 'usageMetadata' => ['thoughtsTokenCount' => 5]]], $dolu];
+$r = $c->classify('m', 's', 'q', ['explain']);
+check('classifier says why it has no label', $r['label'] === null && strpos($r['error'], 'finish=MAX_TOKENS') !== false && $r['tokens_out'] === 5);
+$c->geminiGenerate('m', 's', [], 'q', ['max_output' => 400]);
+foreach ($c->bodies as $i => $b) {
+    $g = $b['generationConfig'];
+    check('request ' . $i . ' uses thinkingLevel only', $g['thinkingConfig'] === ['thinkingLevel' => 'low']);
+    check('request ' . $i . ' leaves room for thinking', $g['maxOutputTokens'] >= 512);
+}
+
+foreach (['tr', 'en'] as $l) {
+    $kb = file_get_contents($root . '/assistant/core-kb.' . $l . '.md');
+    check('core KB ' . $l . ' knows the iOS app', strpos($kb, 'App Store') !== false && !preg_match('/iOS (is planned|planlanmaktad)/u', $kb));
+}
+check('no FAQ reply says iOS is planned', !preg_match('/planlanmaktad|is planned|100\/day/u', json_encode($cfg['keyword_map'], JSON_UNESCAPED_UNICODE)));

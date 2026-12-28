@@ -74,7 +74,11 @@ class AssistantController
             static $ready = false;
 
             if (!$ready) {
-                \Joomla\CMS\Log\Log::addLogger(['text_file' => 'numistr_assistant.php'], \Joomla\CMS\Log\Log::ALL, ['numistr-assistant']);
+                \Joomla\CMS\Log\Log::addLogger([
+                    'text_file'         => 'numistr_assistant.php',
+                    // no {CLIENTIP}: the default format would store the visitor's address
+                    'text_entry_format' => '{DATETIME} {PRIORITY} {MESSAGE}',
+                ], \Joomla\CMS\Log\Log::ALL, ['numistr-assistant']);
                 $ready = true;
             }
 
